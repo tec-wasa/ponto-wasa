@@ -10,8 +10,8 @@ from .. import permissions as perm
 from ..db import get_db
 from ..deps import can_view_user, client_ip, get_current_user, require
 from ..models import Adjustment, Company, HourBankEntry, User
-from ..schemas import HourBankEntryIn, HourBankEntryOut
-from ..services import audit, hourbank, panel
+from ..schemas import HourBankEntryIn, HourBankEntryOut, SettlementIn
+from ..services import audit, hourbank, overtime, panel
 from ..services.punching import month_is_closed, month_of
 
 router = APIRouter(tags=["gestão"])
@@ -159,6 +159,55 @@ def add_entry(
               after={"user_id": target.id, "kind": body.kind, "minutes": body.minutes, "date": str(body.entry_date)})
     db.commit()
     return entry
+
+
+@router.post("/hour-bank/settlements")
+def settle(body: SettlementIn, request: Request, actor: User = Depends(require("hourbank.entries")), db: Session = Depends(get_db)):
+    """Quitação em lote (CLT art. 59, §§ 2º, 3º e 5º). `dry_run` mostra o que seria lançado; sem ele, lança um lançamento por
+    pessoa: `quitacao` (sai do banco e vai para a folha como hora extra no mês do lançamento) ou `perdao` (zera o débito)."""
+    company = db.get(Company, actor.company_id)
+    if body.entry_date > hourbank.today_local(company):
+        raise HTTPException(422, "A data do lançamento não pode ser futura")
+    entry_month = month_of(company, datetime.combine(body.entry_date, datetime.min.time()) + timedelta(hours=12))
+    if month_is_closed(db, company.id, entry_month):
+        raise HTTPException(409, "O mês do lançamento está fechado: a quitação vai para a folha desse mês")
+    paying = body.mode != "negativo"
+    if paying:
+        rule = overtime.company_rule(company)
+        allowed = sorted({b[k] for b in rule.values() for k in ("first", "excess")})
+        if body.percent not in allowed:
+            raise HTTPException(422, f"Escolha um percentual das faixas de hora extra da empresa: {', '.join(f'{p}%' for p in allowed)}")
+    q = select(User).where(perm.scope_condition(actor), User.hour_bank_enabled.is_(True), User.tracks_time.is_(True))
+    users = list(db.execute(q.order_by(User.name)).scalars())
+    if body.user_ids is not None:
+        wanted = set(body.user_ids)
+        users = [u for u in users if u.id in wanted]
+        if len(users) != len(wanted):
+            raise HTTPException(404, "Pessoa fora do seu escopo ou sem banco de horas")
+    plan = [r for r in hourbank.settlement_plan(db, company, users, body.mode, body.max_minutes)]
+    by_id = {u.id: u for u in users}
+    for r in plan:
+        u = by_id[r["user_id"]]
+        r["skipped"] = "data anterior ao início do banco" if u.hour_bank_start and body.entry_date < u.hour_bank_start else None
+    todo = [r for r in plan if r["minutes"] > 0 and not r["skipped"]]
+    out = {"mode": body.mode, "label": hourbank.SETTLE_MODES[body.mode], "percent": body.percent if paying else None,
+           "dry_run": body.dry_run, "rows": plan, "count": len(todo), "minutes": sum(r["minutes"] for r in todo)}
+    if body.dry_run:
+        return out
+    if not todo:
+        raise HTTPException(409, "Nada a quitar para essas pessoas")
+    ids = []
+    for r in todo:
+        e = HourBankEntry(company_id=company.id, user_id=r["user_id"], entry_date=body.entry_date, kind=r["kind"],
+                          minutes=r["minutes"], reason=body.reason, created_by=actor.id, paid_percent=body.percent if paying else None)
+        db.add(e)
+        db.flush()
+        ids.append(e.id)
+    audit.log(db, actor, "settle", "hour_bank", body.mode, ip=client_ip(request),
+              after={"mode": body.mode, "percent": body.percent if paying else None, "date": str(body.entry_date),
+                     "people": len(todo), "minutes": out["minutes"], "entries": ids})
+    db.commit()
+    return {**out, "entries": ids}
 
 
 @router.get("/hour-bank/entries", response_model=list[HourBankEntryOut])

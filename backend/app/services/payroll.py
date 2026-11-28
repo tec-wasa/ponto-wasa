@@ -24,7 +24,7 @@ from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import Closing, Company, Punch, User
-from . import mirror, overtime
+from . import hourbank, mirror, overtime
 from .timecalc import DayResult
 
 SYSTEMS = {"dominio": "Domínio Sistemas (TXT)", "alterdata": "Alterdata (TXT)", "csv": "Planilha (CSV)"}
@@ -138,13 +138,16 @@ class PersonEvents:
         return [k for k, v in {**self.minutes, **self.days}.items() if v]
 
 
-def person_events(user: User, company: Company, days: list[DayResult]) -> PersonEvents:
+def person_events(user: User, company: Company, days: list[DayResult], paid_bank: dict[int, int] | None = None) -> PersonEvents:
+    """`paid_bank`: minutos do banco de horas quitados no mês, por percentual (entram como hora extra desse percentual)."""
     pe = PersonEvents(user)
     if not user.hour_bank_enabled:
         ot = overtime.compute(days, overtime.company_rule(company))
         for pct, m in ot.by_percent.items():
             pe.minutes[f"he_{pct}"] = m
         pe.minutes["atrasos"] = sum(-d.balance for d in days if d.balance < 0 and d.status == "ok")
+    for pct, m in (paid_bank or {}).items():
+        pe.minutes[f"he_{pct}"] = pe.minutes.get(f"he_{pct}", 0) + m
     pe.minutes["noturno"] = night_reduced(sum(d.night_minutes for d in days))
     pe.falta_dates = [d.date for d in days if d.status == "falta"]
     pe.dsr_dates = lost_dsr(days)
@@ -165,7 +168,8 @@ def people(db: Session, company: Company, year: int, month: int) -> list[User]:
 
 
 def month_events(db: Session, company: Company, year: int, month: int) -> list[PersonEvents]:
-    return [person_events(u, company, mirror.month_days(db, u, company, year, month)) for u in people(db, company, year, month)]
+    return [person_events(u, company, mirror.month_days(db, u, company, year, month), hourbank.paid_in_month(db, u, year, month))
+            for u in people(db, company, year, month)]
 
 
 def preview(db: Session, company: Company, year: int, month: int) -> dict:

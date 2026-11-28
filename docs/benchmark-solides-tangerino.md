@@ -122,7 +122,7 @@ valer depois de aprovada.
 | **Exportar eventos para a folha** com layouts prontos para cerca de 70 sistemas (Domínio, Alterdata, Fortes, Questor, Totvs RM, Sênior, Contmatic, Nasajon, SCI, Folha Sólides, eSocial…) | Sim | ✅ implementado em 27/11/2026 (Gestão › Folha de pagamento): Domínio (TXT de lançamentos, com datas de falta e DSR), Alterdata (movimento de Lançamento por Funcionário) e CSV; código de cada verba e matrícula de cada pessoa. Os outros sistemas ficam com o CSV | — |
 | **Configuração de eventos** (código de cada verba: HE 50 %, HE 100 %, adicional noturno, falta, DSR) | Sim | ❌ | P1 (vem junto) |
 | **"Meus contadores"** + **"Enviar para a Central do Contador"** | Sim | ❌ | P2: perfil de contador externo com acesso só de leitura e exportação |
-| Gestão de banco de horas: **quitação** (zerar o saldo vencido, pagar como hora extra, quitar até um limite ou valor a valor), em lote, por competência | Sim | 🟡 temos ajuste manual de saldo | P2 |
+| Gestão de banco de horas: **quitação** (zerar o saldo vencido, pagar como hora extra, quitar até um limite ou valor a valor), em lote, por competência | Sim | ✅ implementado em 28/11/2026 (Gestão › Banco de horas › Quitação): pagar o vencido ou todo o saldo como hora extra (percentual das faixas, com limite por pessoa) ou perdoar o negativo, em lote, com conferência antes; o pago vai para a exportação da folha do mês. O vencido passou a ser estimado consumindo primeiro as horas mais antigas | — |
 | Ajuste de banco de horas: **saldo inicial em lote** (implantação) | Sim | 🟡 conferir se a importação cobre | P2 |
 
 ### 2.7 Fechamento e assinatura

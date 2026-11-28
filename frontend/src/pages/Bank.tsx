@@ -64,7 +64,124 @@ export function TeamBank() {
           <BankView userId={picked.user_id} entries={can("hourbank.entries")} onChange={load} />
         </>
       )}
+      {can("hourbank.entries") && rows && rows.length > 0 && <Settlement onDone={load} />}
     </>
+  );
+}
+
+type SettleMode = "vencido" | "positivo" | "negativo";
+interface SettleRow { user_id: number; name: string; balance: number; at_risk: number; minutes: number; after: number; kind: string; skipped: string | null }
+interface SettlePlan { label: string; percent: number | null; rows: SettleRow[]; count: number; minutes: number; dry_run: boolean }
+
+const MODES: [SettleMode, string, string][] = [
+  ["vencido", "Pagar o vencido", "O saldo positivo que passou do prazo de compensação é pago como hora extra (CLT art. 59, § 3º)."],
+  ["positivo", "Pagar todo o saldo", "Todo o saldo positivo é pago como hora extra (ex.: rescisão ou fim do acordo de banco)."],
+  ["negativo", "Perdoar o negativo", "O saldo negativo é zerado sem desconto no salário."],
+];
+
+/** Quitação do banco de horas em lote: confere antes, depois lança um lançamento por pessoa (vai para a folha). */
+function Settlement({ onDone }: { onDone: () => void }) {
+  const { company } = useAuth();
+  const today = todayLocal(company!.timezone);
+  const percents = [...new Set(Object.values(company?.overtime_rule ?? {}).flatMap((b) => [b.first, b.excess]))].sort((a, b) => a - b);
+  const [mode, setMode] = useState<SettleMode>("vencido");
+  const [percent, setPercent] = useState(String(percents[0] ?? 50));
+  const [limit, setLimit] = useState("");
+  const [date, setDate] = useState(today);
+  const [reason, setReason] = useState("");
+  const [plan, setPlan] = useState<SettlePlan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+
+  const body = (dry_run: boolean) => ({
+    mode, dry_run, entry_date: date, reason: reason.trim(), percent: mode === "negativo" ? null : Number(percent),
+    max_minutes: limit ? Math.round(Number(limit) * 60) : null,
+  });
+
+  async function run(dry: boolean) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<SettlePlan>("/hour-bank/settlements", { method: "POST", body: body(dry) });
+      if (dry) setPlan(r);
+      else {
+        setPlan(null);
+        setReason("");
+        setMsg({ type: "ok", text: `Quitação lançada para ${r.count} pessoa(s), ${fmtMinutes(r.minutes)} no total.`
+          + (mode === "negativo" ? "" : " Ela entra na exportação para a folha deste mês como hora extra.") });
+        onDone();
+      }
+    } catch (e) {
+      setMsg({ type: "error", text: e instanceof Error ? e.message : "Erro" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const todo = plan?.rows.filter((x) => x.minutes > 0 && !x.skipped) ?? [];
+  return (
+    <section className="card" aria-labelledby="h-quitacao" style={{ marginTop: 20 }}>
+      <h2 id="h-quitacao" className="section-title">Quitação do banco de horas</h2>
+      {msg && <p className={`alert ${msg.type}`} role={msg.type === "error" ? "alert" : "status"}>{msg.text}</p>}
+      <div className="seg scroll-x" role="group" aria-label="Tipo de quitação" style={{ marginBottom: 8 }}>
+        {MODES.map(([m, label]) => (
+          <button key={m} type="button" className={mode === m ? "on" : ""} aria-pressed={mode === m} onClick={() => { setMode(m); setPlan(null); }}>{label}</button>
+        ))}
+      </div>
+      <p className="muted small">{MODES.find((m) => m[0] === mode)![2]}</p>
+      <div className="grid2 keep">
+        {mode !== "negativo" && (
+          <label>Pagar como hora extra de
+            <select value={percent} onChange={(e) => { setPercent(e.target.value); setPlan(null); }}>
+              {percents.map((p) => <option key={p} value={p}>{p}%</option>)}
+            </select>
+          </label>
+        )}
+        <label>Até (horas por pessoa)<input type="number" min="0" step="0.5" placeholder="sem limite" value={limit} onChange={(e) => { setLimit(e.target.value); setPlan(null); }} /></label>
+        <label>Data do lançamento<input type="date" required max={today} value={date} onChange={(e) => { setDate(e.target.value); setPlan(null); }} /></label>
+      </div>
+      <label>Motivo (fica no extrato de cada pessoa)
+        <input value={reason} maxLength={500} placeholder="Ex.: quitação do vencido do 1º semestre" onChange={(e) => setReason(e.target.value)} />
+      </label>
+      {!plan && (
+        <button className="primary" style={{ width: "100%" }} disabled={busy || reason.trim().length < 5} onClick={() => run(true)}>
+          {busy ? "Conferindo…" : "Conferir antes de lançar"}
+        </button>
+      )}
+      {plan && (
+        <>
+          {todo.length === 0 ? <p className="muted">Ninguém tem saldo para esta quitação.</p> : (
+            <div className="table-scroll">
+              <table>
+                <thead><tr><th style={{ textAlign: "left" }}>Pessoa</th><th>Saldo</th><th>{mode === "negativo" ? "Perdoar" : "Pagar"}</th><th>Fica</th></tr></thead>
+                <tbody>
+                  {todo.map((x) => (
+                    <tr key={x.user_id}>
+                      <td>{x.name}</td>
+                      <td style={{ textAlign: "right" }} className={cls(x.balance)}>{sign(x.balance)}</td>
+                      <td style={{ textAlign: "right" }}><b>{fmtMinutes(x.minutes)}</b></td>
+                      <td style={{ textAlign: "right" }} className={cls(x.after)}>{sign(x.after)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {plan.rows.some((x) => x.skipped) && (
+            <p className="muted small">Fora da quitação: {plan.rows.filter((x) => x.skipped).map((x) => `${x.name} (${x.skipped})`).join(", ")}.</p>
+          )}
+          <p className="small">
+            {todo.length} pessoa(s), <b>{fmtMinutes(plan.minutes)}</b>
+            {plan.percent ? ` pagas como hora extra de ${plan.percent}% na folha de ${date.slice(5, 7)}/${date.slice(0, 4)}` : " perdoadas"}.
+            Os lançamentos não se editam: para corrigir, lance o contrário.
+          </p>
+          <div className="row">
+            <button className="primary" disabled={busy || todo.length === 0} onClick={() => run(false)}>{busy ? "Lançando…" : "Confirmar quitação"}</button>
+            <button onClick={() => setPlan(null)}>Voltar</button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 

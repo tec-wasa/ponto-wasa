@@ -7,8 +7,12 @@ Saldo = movimento automático diário + créditos - compensações lançados pel
   incompleto ou futuro não contam. **Faltas de dia inteiro não entram sozinhas**: descontá-las do banco é decisão do
   RH, feita com uma compensação.
 - **Lançamentos do RH** (`hour_bank_entries`): append-only; corrigir é lançar o contrário.
+- **Quitação** (CLT art. 59, §§ 2º, 3º e 5º): o saldo positivo não compensado no prazo é pago como hora extra
+  (`quitacao`, que sai do banco e vai para a exportação da folha no mês do lançamento); o saldo negativo pode ser
+  perdoado pela empresa (`perdao`, que zera o débito sem desconto).
 - **Prazo de compensação:** o saldo positivo de mais de `bank_expiry_months` meses ainda não compensado é sinalizado.
-  É uma estimativa (o que existia na data de corte e continua no saldo), não uma apuração por ordem de entrada.
+  O que sai do banco depois da data de corte (compensação, quitação, dias a menos) consome primeiro as horas mais
+  antigas: vencido = saldo na data de corte menos essas saídas, limitado ao saldo atual.
 """
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -19,6 +23,13 @@ from sqlalchemy.orm import Session
 
 from ..models import Company, HourBankEntry, User
 from .mirror import month_days
+
+SIGN = {"credito": 1, "compensacao": -1, "quitacao": -1, "perdao": 1}
+
+
+def entry_label(e: HourBankEntry) -> str:
+    return {"credito": "crédito: ", "compensacao": "compensação: ", "perdao": "saldo negativo perdoado: ",
+            "quitacao": f"pago como hora extra ({e.paid_percent}%): "}[e.kind]
 
 
 @dataclass
@@ -64,8 +75,8 @@ def movements(db: Session, company: Company, user: User, start: date, end: date)
         )
     ).scalars().all()
     for e in entries:
-        sign = 1 if e.kind == "credito" else -1
-        out.append(Movement(e.entry_date, sign * e.minutes, "lancamento", ("crédito: " if sign > 0 else "compensação: ") + e.reason))
+        sign = SIGN[e.kind]
+        out.append(Movement(e.entry_date, sign * e.minutes, "lancamento", entry_label(e) + e.reason))
     return sorted(out, key=lambda m: (m.date, m.source))
 
 
@@ -78,7 +89,9 @@ def summary(db: Session, company: Company, user: User) -> dict:
     balance = sum(m.minutes for m in moves)
     cutoff = months_ago(today, company.bank_expiry_months)
     balance_at_cutoff = sum(m.minutes for m in moves if m.date <= cutoff)
-    at_risk = max(0, min(balance_at_cutoff, balance))
+    # o que saiu do banco depois do corte (compensação, quitação, dias a menos) consome primeiro as horas mais antigas
+    used_after = -sum(m.minutes for m in moves if m.date > cutoff and m.minutes < 0)
+    at_risk = max(0, min(balance_at_cutoff - used_after, balance))
 
     alerts = []
     if company.bank_max_minutes is not None and balance > company.bank_max_minutes:
@@ -94,6 +107,45 @@ def summary(db: Session, company: Company, user: User) -> dict:
         "limit_minutes": company.bank_max_minutes, "expiry_months": company.bank_expiry_months,
         "at_risk_minutes": at_risk, "alerts": alerts,
     }
+
+
+# --- Quitação ----------------------------------------------------------------------------------------------------------
+SETTLE_MODES = {
+    "vencido": "Pagar as horas vencidas (saldo positivo além do prazo de compensação)",
+    "positivo": "Pagar todo o saldo positivo",
+    "negativo": "Perdoar o saldo negativo",
+}
+
+
+def settlement_plan(db: Session, company: Company, users: list[User], mode: str, max_minutes: int | None = None) -> list[dict]:
+    """O que cada pessoa teria quitado: minutos e o tipo de lançamento (quitacao ou perdao)."""
+    rows = []
+    for u in users:
+        s = summary(db, company, u)
+        if not s["enabled"]:
+            continue
+        if mode == "vencido":
+            minutes, kind = s["at_risk_minutes"], "quitacao"
+        elif mode == "positivo":
+            minutes, kind = max(0, s["balance"]), "quitacao"
+        else:
+            minutes, kind = max(0, -s["balance"]), "perdao"
+        if max_minutes is not None:
+            minutes = min(minutes, max_minutes)
+        rows.append({"user_id": u.id, "name": u.name, "balance": s["balance"], "at_risk": s["at_risk_minutes"],
+                     "minutes": minutes, "kind": kind, "after": s["balance"] + SIGN[kind] * minutes})
+    return rows
+
+
+def paid_in_month(db: Session, user: User, year: int, month: int) -> dict[int, int]:
+    """Minutos de banco pagos como hora extra no mês (lançamentos de quitação), por percentual."""
+    first = date(year, month, 1)
+    last = date(year + (month == 12), month % 12 + 1, 1)
+    out: dict[int, int] = {}
+    for e in db.execute(select(HourBankEntry).where(HourBankEntry.user_id == user.id, HourBankEntry.kind == "quitacao",
+                                                    HourBankEntry.entry_date >= first, HourBankEntry.entry_date < last)).scalars():
+        out[e.paid_percent or 50] = out.get(e.paid_percent or 50, 0) + e.minutes
+    return out
 
 
 def statement(db: Session, company: Company, user: User, start: date, end: date) -> dict:

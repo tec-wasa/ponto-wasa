@@ -323,11 +323,23 @@ class HourBankEntryIn(BaseModel):
     reason: str = Field(min_length=5, max_length=500)
 
 
+class SettlementIn(BaseModel):
+    """Quitação do banco de horas em lote: pagar o vencido ou todo o saldo positivo como hora extra, ou perdoar o negativo."""
+    mode: str = Field(pattern="^(vencido|positivo|negativo)$")
+    user_ids: list[int] | None = Field(None, max_length=2000)  # vazio: todos do escopo que usam banco
+    percent: int | None = Field(None, ge=50, le=300)  # hora extra paga; obrigatório para vencido e positivo
+    max_minutes: int | None = Field(None, gt=0, le=100000)  # quitar até este limite por pessoa
+    entry_date: date
+    reason: str = Field(min_length=5, max_length=500)
+    dry_run: bool = True
+
+
 class HourBankEntryOut(ORM):
     id: int
     user_id: int
     entry_date: date
     kind: str
     minutes: int
+    paid_percent: int | None = None
     reason: str
     created_by: int

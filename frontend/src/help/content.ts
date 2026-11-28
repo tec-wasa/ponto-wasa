@@ -735,7 +735,7 @@ export const TOPICS: Topic[] = [
     who: "Gestor, RH e Administração",
     need: ["team.view"],
     where: { path: "/gestao/banco", label: "Banco de horas" },
-    summary: "Saldos de quem usa banco de horas, o extrato de cada um e os lançamentos de crédito e compensação.",
+    summary: "Saldos de quem usa banco de horas, o extrato de cada um, os lançamentos de crédito e compensação e a quitação (pagar o vencido ou perdoar o negativo).",
     blocks: [
       {
         steps: [
@@ -758,6 +758,16 @@ export const TOPICS: Topic[] = [
           "A compensação não pode passar do saldo, e não se lança em mês fechado.",
           "Quem usa banco de horas é definido no cadastro de cada pessoa; as regras (limite e prazo) ficam em Empresa > Configurações.",
         ],
+      },
+      {
+        h: "Quitação: pagar o vencido ou perdoar o negativo (RH e Administração)",
+        steps: [
+          "No fim da tela, em **Quitação do banco de horas**, escolha: **Pagar o vencido** (o saldo que passou do prazo de compensação), **Pagar todo o saldo** (ex.: rescisão) ou **Perdoar o negativo**.",
+          "Para pagar, escolha o percentual da hora extra (das faixas da empresa). Se quiser, limite as horas por pessoa em **Até**.",
+          "Informe a data e o motivo e toque em **Conferir antes de lançar**: a tabela mostra o saldo, o que será quitado e o que fica.",
+          "Toque em **Confirmar quitação**. Cada pessoa ganha um lançamento no extrato.",
+        ],
+        tip: "O que é pago sai do banco e entra na exportação para a folha do mês do lançamento, como hora extra do percentual escolhido. Pela CLT (art. 59, § 3º), a hora não compensada no prazo tem de ser paga. Para corrigir uma quitação, lance o contrário.",
       },
     ],
   },

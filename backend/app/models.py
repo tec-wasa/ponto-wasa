@@ -225,8 +225,10 @@ class HourBankEntry(Base):
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     entry_date: Mapped[date] = mapped_column(Date)
-    kind: Mapped[str] = mapped_column(String(12))  # credito (soma) | compensacao (subtrai)
+    # credito (soma) | compensacao (subtrai) | quitacao (subtrai: saldo pago como hora extra) | perdao (soma: débito perdoado)
+    kind: Mapped[str] = mapped_column(String(12))
     minutes: Mapped[int] = mapped_column(Integer)  # sempre positivo
+    paid_percent: Mapped[int | None] = mapped_column(Integer, default=None)  # quitação: percentual da hora extra paga
     reason: Mapped[str] = mapped_column(Text)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
