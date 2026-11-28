@@ -268,8 +268,9 @@ def test_espelho_pdf_shows_the_justification(client, world, ana):
 
     from pypdf import PdfReader
     pdf = client.get(f"/mirror/official.pdf?month={d:%Y-%m}&modelo=detalhado", headers=world["emp"])
-    text = " ".join("\n".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages).split())
-    assert "Ausência justificada (Licença)" in text
+    # sem espaços: o pypdf reconstrói os espaços por heurística, e ela muda entre versões ("justificada(Licença)")
+    text = "".join("".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages).split())
+    assert "Ausênciajustificada(Licença)" in text
 
 
 def test_closed_month_and_pending_requests_block_each_other(client, world, ana):
