@@ -49,7 +49,7 @@ describe("escala cíclica", () => {
     expect(hasOwnPlans(c)).toBe(false);
     expect(avg(c)).toBe(42 * 60); // média: 12 h a cada 2 dias
     expect(avg({ ...c, daily_minutes: 440, cycle: { ...c.cycle!, work: 6, off: 1 } })).toBe(44 * 60);
-    expect(cyclePayload({ work: "6", off: "1", start: "2026-08-01", holidays: false })).toEqual({ work: 6, off: 1, start: "2026-08-01", holidays_worked: false });
+    expect(cyclePayload({ work: "6", off: "1", start: "2026-08-01", holidays: false })).toEqual({ work: 6, off: 1, start: "2026-08-01", holidays_worked: false, night_extension: false });
     expect(cyclePayload(null)).toBeNull();
   });
 });

@@ -110,10 +110,18 @@ def build_espelho(db: Session, company: Company, user: User, year: int, month: i
 
     rows = []
     for d in days:
-        working = d.date.weekday() in contract["days"]
+        # o horário do próprio dia (por dia da semana ou pela escala); o dia de trabalho vem do cálculo
+        plan = workday.plan_or_base(sched, d.date.weekday())
+        day_text = plan.text() if plan else contract["text"]
+        if d.holiday and not d.working:
+            label = f"Feriado - {d.holiday}"
+        elif d.working or (not d.cyclic and d.status == "anterior" and d.date.weekday() in contract["days"]):
+            label = day_text + (f" (feriado: {d.holiday})" if d.holiday else "")
+        else:
+            label = "Folga"
         rows.append({
             "date": d.date.isoformat(), "weekday": WEEKDAYS[d.date.weekday()],
-            "contract": f"Feriado - {d.holiday}" if d.holiday else (contract["text"] if working else "Folga"),
+            "contract": label, "night_extended": d.night_extended,
             "rep": rep.get(d.date, []), "treated": treated.get(d.date, []),
             "worked": d.worked, "night": d.night_minutes, "reduced": d.reduced_minutes, "balance": d.balance,
             "status": STATUS_LABEL[d.status] + (f" ({d.justification})" if d.justification else ""), "warnings": d.warnings,
@@ -132,6 +140,7 @@ def build_espelho(db: Session, company: Company, user: User, year: int, month: i
                      "daily_minutes": contract["daily_minutes"], "week_minutes": contract.get("week_minutes")},
         "rows": rows,
         "totals": {"worked": sum(r["worked"] for r in rows), "night": sum(r["night"] for r in rows),
+                   "night_extended": sum(r["night_extended"] for r in rows),
                    "reduced": sum(r["reduced"] for r in rows), "balance": sum(r["balance"] for r in rows),
                    "absences": sum(1 for r in rows if r["status"] == "Falta"),
                    "justified": sum(1 for r in rows if r["status"].startswith("Ausência justificada"))},

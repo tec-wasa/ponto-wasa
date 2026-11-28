@@ -163,6 +163,14 @@ def cycle_label(s: Schedule | None) -> str | None:
     return f"{work}x{off}"
 
 
+def night_extension(s: Schedule | None) -> bool:
+    """Prorrogação noturna depois das 5h (Súmula 60, II). Na 12x36 ela é considerada compensada (CLT art. 59-A, parágrafo
+    único): fica desligada, salvo se a escala pedir (convenção coletiva)."""
+    if cycle_label(s) == "12x36":
+        return bool(s.cycle.get("night_extension"))
+    return True
+
+
 def holidays_worked(s: Schedule | None) -> bool:
     return bool(cycle_of(s) and s.cycle.get("holidays_worked"))
 

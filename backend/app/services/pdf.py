@@ -126,7 +126,9 @@ def espelho_pdf(e: dict) -> bytes:
         "pelo programa de tratamento, com o motivo; o registro original no REP nunca é alterado. "
         "Saídas de turnos que atravessam a meia-noite aparecem no dia em que o turno começou, com a indicação (dia seguinte). "
         "Duração: tempo trabalhado considerando a hora noturna reduzida (22h às 5h; 52 min 30 s = 1 hora). "
-        "Saldo: diferença para a jornada contratual, já aplicada a tolerância legal."), **NEXT_LINE)
+        + (f"Inclui {_hm(e['totals']['night_extended'])} de prorrogação noturna depois das 5h, de quem cumpriu todo o período "
+           "das 22h às 5h (CLT art. 73, § 5º; Súmula 60, II, do TST). " if e["totals"].get("night_extended") else "")
+        + "Saldo: diferença para a jornada contratual, já aplicada a tolerância legal."), **NEXT_LINE)
 
     # Ciência do empregado e do empregador (assinatura no fim do mês). Fica inteira na mesma página.
     if pdf.get_y() > pdf.h - pdf.b_margin - 42:

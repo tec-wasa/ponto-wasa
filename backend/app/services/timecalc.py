@@ -11,6 +11,7 @@ MIN_INTERVAL = 60
 EXTRA_LIMIT = 120  # CLT art. 59: no máximo 2 h extras por dia
 NIGHT_START, NIGHT_END = 22, 5  # CLT art. 73 (trabalho urbano): 22h às 5h
 NIGHT_HOUR_MINUTES = 52.5  # a hora noturna tem 52 min 30 s: cada 52,5 min reais contam como 60
+SHIFT_GAP = timedelta(hours=6)  # turno que vira a noite: o par que começa até 6 h depois da saída anterior é do mesmo turno
 
 
 def night_overlap_minutes(a: datetime, b: datetime) -> int:
@@ -24,6 +25,21 @@ def night_overlap_minutes(a: datetime, b: datetime) -> int:
         if hi > lo:
             total += (hi - lo).total_seconds() / 60
     return int(total)
+
+
+def extended_night_minutes(day_pairs: list[tuple[datetime, datetime]]) -> int:
+    """Prorrogação da jornada noturna (CLT art. 73, § 5º; Súmula 60, II, do TST): quem cumpre todo o período das 22h às 5h
+    e continua trabalhando tem as horas depois das 5h também como noturnas. Devolve esses minutos (depois das 5h)."""
+    if not day_pairs:
+        return 0
+    first, last = day_pairs[0][0], day_pairs[-1][1]
+    for offset in (-1, 0):
+        day = first.date() + timedelta(days=offset)
+        w_start = datetime(day.year, day.month, day.day, NIGHT_START, tzinfo=first.tzinfo)
+        w_end = datetime(day.year, day.month, day.day, tzinfo=first.tzinfo) + timedelta(days=1, hours=NIGHT_END)
+        if first <= w_start and last > w_end:
+            return int(sum(max(0.0, (b - max(a, w_end)).total_seconds() / 60) for a, b in day_pairs))
+    return 0
 
 
 def reduced_duration(worked: int, night: int) -> int:
@@ -50,6 +66,9 @@ class ScheduleRule:
     # Com ela, os dias de trabalho seguem o ciclo e não os dias da semana.
     cycle: tuple[int, int, date] | None = None
     holidays_worked: bool = False  # feriado no dia de plantão é dia normal (12x36: CLT art. 59-A, parágrafo único)
+    # Súmula 60, II: horas depois das 5h de quem cumpriu todo o período noturno também são noturnas. Na 12x36 a prorrogação
+    # é considerada compensada (art. 59-A, parágrafo único), salvo convenção: aí fica desligada por padrão.
+    night_extension: bool = True
     break_indemnified: bool = False  # escala sem intervalo previsto (12x36 com intervalo indenizado, art. 59-A)
 
     def daily(self, weekday: int) -> int:
@@ -84,6 +103,7 @@ class DayResult:
     longest_stretch: int = 0
     # Escala cíclica: o dia é de plantão? (usado nas horas extras, no DSR e nas inconsistências de intervalo)
     cyclic: bool = False
+    night_extended: int = 0  # minutos depois das 5h contados como noturnos (Súmula 60, II), já somados em night_minutes
     working: bool = False  # dia de trabalho previsto, já considerando feriado
     break_indemnified: bool = False
 
@@ -124,6 +144,15 @@ def compute_month(
     # Pareia entrada -> saída em sequência; o tempo é atribuído ao dia da entrada
     # (jornadas que viram a meia-noite ficam inteiras no dia em que começaram).
     current_in: datetime | None = None
+    prev_out: datetime | None = None
+    prev_key: date | None = None
+
+    def shift_key(entry: datetime) -> date:
+        # turno que vira a noite com intervalo depois da meia-noite: o par seguinte continua no dia em que o turno começou
+        if rule.crosses_midnight and prev_out is not None and prev_key is not None and entry - prev_out <= SHIFT_GAP:
+            return prev_key
+        return entry.date()
+
     for when, kind in local:
         if current_in is not None and not rule.crosses_midnight and when.date() != current_in.date():
             open_in[current_in.date()] = True  # jornada que não vira a noite: a entrada ficou sem saída ("saída ausente")
@@ -134,10 +163,12 @@ def compute_month(
         else:
             if kind in IN_KINDS:  # entrada repetida: mantém a primeira
                 continue
-            pairs.setdefault(current_in.date(), []).append((current_in, when))
+            key = shift_key(current_in)
+            pairs.setdefault(key, []).append((current_in, when))
+            prev_out, prev_key = when, key
             current_in = None
     if current_in is not None:
-        open_in[current_in.date()] = True
+        open_in[shift_key(current_in)] = True
 
     for when, kind in local:
         d = when.date()
@@ -158,6 +189,9 @@ def compute_month(
                 res.justification, res.expected = just.label, max(0, res.expected - just.minutes)
         res.worked = sum(int((b - a).total_seconds() // 60) for a, b in day_pairs)
         res.night_minutes = sum(night_overlap_minutes(a, b) for a, b in day_pairs)
+        if rule.night_extension:
+            res.night_extended = extended_night_minutes(day_pairs)
+            res.night_minutes += res.night_extended
         res.reduced_minutes = reduced_duration(res.worked, res.night_minutes)
         if day_pairs:
             res.first_in, res.last_out = day_pairs[0][0], day_pairs[-1][1]

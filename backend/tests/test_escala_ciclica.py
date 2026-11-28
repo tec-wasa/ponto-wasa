@@ -1,4 +1,5 @@
 """Escala cíclica (12x36): dias pelo ciclo, feriado compensado, plantão noturno, horas extras, DSR e intervalo indenizado."""
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from app.models import Company, Schedule, User
@@ -35,13 +36,17 @@ def test_holiday_on_a_shift_is_a_normal_day_when_compensated():
 
 
 def test_night_shift_overtime_dsr_and_indemnified_break():
+    # 12x36: a prorrogação noturna é considerada compensada (CLT art. 59-A, parágrafo único), então fica desligada
     rule = ScheduleRule(weekdays=tuple(range(7)), daily_minutes=720, crosses_midnight=True, cycle=(1, 1, START),
-                        holidays_worked=True, break_indemnified=True)
+                        holidays_worked=True, break_indemnified=True, night_extension=False)
     sun, mon = date(2026, 8, 9), date(2026, 8, 10)  # domingo de plantão; segunda de folga
     punches = [(utc(sun, 19), "entrada"), (utc(mon, 8), "saida"),  # 13 h: 1 h extra
                (utc(mon, 19), "entrada"), (utc(mon, 23), "saida")]  # 4 h na folga
     days = {d.date: d for d in compute_month(punches, rule, TZ, 2026, 8, TODAY)}
     assert (days[sun].worked, days[sun].balance, days[sun].night_minutes) == (780, 60, 420)
+    # com a convenção exigindo a prorrogação: das 5h às 8h também é noturno (Súmula 60, II)
+    ext = {d.date: d for d in compute_month(punches, replace(rule, night_extension=True), TZ, 2026, 8, TODAY)}
+    assert (ext[sun].night_extended, ext[sun].night_minutes) == (180, 600)
     assert overtime.day_type(days[sun]) == "util"  # domingo de plantão é dia normal da escala
     assert overtime.day_type(days[mon]) == "domingo"  # folga trabalhada é descanso
     ot = overtime.compute(list(days.values()), overtime.DEFAULT_RULE)
@@ -59,7 +64,7 @@ def test_api_create_and_back_to_weekly(client, world, db):
     assert r.status_code == 201, r.text
     s = r.json()
     assert s["cycle_label"] == "12x36" and s["weekdays"] == "0,1,2,3,4,5,6" and s["week_minutes"] == 42 * 60
-    assert s["cycle"] == {"work": 1, "off": 1, "start": "2026-08-03", "holidays_worked": True}
+    assert s["cycle"] == {"work": 1, "off": 1, "start": "2026-08-03", "holidays_worked": True, "night_extension": False}
 
     sched = db.get(Schedule, s["id"])
     assert workday.describe_cycle(sched) == "07:00-19:00 (escala 12x36: um dia de trabalho e um dia de folga, a partir de 03/08/2026)"
@@ -83,3 +88,17 @@ def test_api_create_and_back_to_weekly(client, world, db):
     r = client.patch(f"/schedules/{s['id']}", headers=hr, json={"cycle": None, "weekdays": [0, 1, 2, 3, 4], "daily_minutes": 480})
     assert r.status_code == 200 and r.json()["cycle"] is None and r.json()["weekdays"] == "0,1,2,3,4"
     assert client.post("/schedules", headers=hr, json={**body, "cycle": {"work": 0, "off": 1, "start": "2026-08-03"}}).status_code == 422
+
+
+def test_night_extension_follows_the_schedule(client, world, db):
+    """Súmula 60 vale por padrão; na 12x36 fica desligada (art. 59-A), salvo se a escala pedir; em 6x1 vale."""
+    body = {"name": "Noite 12x36", "daily_minutes": 720, "break_minutes": 0, "start_time": "19:00", "break_start": "00:00",
+            "crosses_midnight": True, "cycle": {"work": 1, "off": 1, "start": "2026-08-03"}}
+    sid = client.post("/schedules", headers=world["hr"], json=body).json()["id"]
+    assert workday.night_extension(db.get(Schedule, sid)) is False
+    client.patch(f"/schedules/{sid}", headers=world["hr"], json={"cycle": {**body["cycle"], "night_extension": True}})
+    db.expire_all()
+    assert workday.night_extension(db.get(Schedule, sid)) is True
+    client.patch(f"/schedules/{sid}", headers=world["hr"], json={"cycle": {"work": 6, "off": 1, "start": "2026-08-03"}, "daily_minutes": 440})
+    db.expire_all()
+    assert workday.night_extension(db.get(Schedule, sid)) is True  # 6x1 não é o regime do art. 59-A

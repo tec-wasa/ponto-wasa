@@ -827,7 +827,7 @@ export const TOPICS: Topic[] = [
         h: "O que vai no arquivo",
         list: [
           "**Horas extras** por percentual, conforme as faixas em Empresa > Configurações. Só de quem não usa banco de horas.",
-          "**Adicional noturno**: as horas entre 22h e 5h, já com a hora noturna reduzida (52min30s valem 1 h).",
+          "**Adicional noturno**: as horas entre 22h e 5h, já com a hora noturna reduzida (52min30s valem 1 h). Quem cumpre todo o período das 22h às 5h e continua trabalhando tem as horas depois das 5h também como noturnas (Súmula 60 do TST); na 12x36 essa prorrogação é considerada compensada (CLT art. 59-A), salvo se a escala marcar o pagamento.",
           "**Faltas**: dias de trabalho sem marcação nem justificativa. Na Domínio, as datas vão logo abaixo da verba de faltas.",
           "**DSR perdido**: o domingo da semana em que houve falta sem justificativa.",
           "**Atrasos e saídas antecipadas**: as horas a menos nos dias trabalhados. Só de quem não usa banco de horas.",
@@ -1014,7 +1014,7 @@ export const TOPICS: Topic[] = [
           "**Intervalo (min; 0 = sem intervalo)**: duração do almoço (ex.: 60). Com **0**, o campo Início do intervalo some e o ponto do dia passa a ter só entrada e saída.",
           "**Tolerância** (máximo de 10 minutos por dia): diferenças até esse limite não viram saldo.",
           "**Primeira entrada** e **Início do intervalo**: os horários de referência (usados para atraso e para a folha de ponto).",
-          "Para turnos noturnos, marque a opção de a jornada virar a meia-noite (terminar no dia seguinte). Ela também pode ser ligada depois, na lista de jornadas.",
+          "Para turnos noturnos, marque a opção de a jornada virar a meia-noite (terminar no dia seguinte). Ela também pode ser ligada depois, na lista de jornadas. Com ela, um intervalo depois da meia-noite não divide o turno: tudo conta no dia em que o turno começou.",
           "Toque em **Criar jornada**. Depois, escolha a jornada no cadastro de cada pessoa.",
         ],
       },

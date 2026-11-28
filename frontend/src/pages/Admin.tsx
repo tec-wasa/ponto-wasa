@@ -119,6 +119,18 @@ function CycleEditor({ value, onChange, hours, defaultStart }: {
               </span>
             </span>
           </label>
+          {value.work === "1" && value.off === "1" && (
+            <label className="check">
+              <input type="checkbox" checked={!!value.nightExt} onChange={(e) => onChange({ ...value, nightExt: e.target.checked })} />
+              <span>
+                Pagar como noturnas as horas depois das 5h
+                <span className="muted small" style={{ display: "block", fontWeight: 400 }}>
+                  Na 12x36 a CLT considera essa prorrogação compensada (art. 59-A). Marque só se a convenção coletiva exigir o pagamento
+                  (Súmula 60 do TST). Nas outras jornadas ela já é contada.
+                </span>
+              </span>
+            </label>
+          )}
           <p className="muted small" style={{ margin: "0 0 12px" }}>
             Média semanal: <b>{fmtMinutes(avg)}</b>. Para duas equipes que se revezam, crie uma jornada para cada uma, com o primeiro dia de
             trabalho em dias seguidos. Na escala sem intervalo, o intervalo é indenizado e não aparece nas inconsistências.
@@ -322,7 +334,8 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
                 const base = { start: s.start_time, hours: String(s.daily_minutes / 60), brk: String(s.break_minutes), brkStart: s.break_start };
                 setEditing({ id: s.id, name: s.name, days, ...base, tol: String(s.tolerance_minutes),
                   plans: hasOwnPlans(s) ? formRows(days, base, s.day_plans) : null,
-                  cyc: s.cycle ? { work: String(s.cycle.work), off: String(s.cycle.off), start: s.cycle.start, holidays: s.cycle.holidays_worked } : null });
+                  cyc: s.cycle ? { work: String(s.cycle.work), off: String(s.cycle.off), start: s.cycle.start, holidays: s.cycle.holidays_worked,
+                    nightExt: !!s.cycle.night_extension } : null });
               }}>Editar jornada</button>
               <button className="danger" onClick={() => setRemoving(s.id)}>Excluir</button>
             </div>

@@ -157,7 +157,7 @@ export interface Schedule {
   day_plans?: Record<string, DayPlan> | null;
   week_minutes?: number;
   /** Escala cíclica (12x36, 6x1...): os dias de trabalho seguem o ciclo a partir de `start`, não os dias da semana. */
-  cycle?: { work: number; off: number; start: string; holidays_worked: boolean } | null;
+  cycle?: { work: number; off: number; start: string; holidays_worked: boolean; night_extension?: boolean } | null;
   cycle_label?: string | null;
 }
 

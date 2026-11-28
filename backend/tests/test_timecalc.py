@@ -99,10 +99,24 @@ def test_future_days_have_no_balance():
 
 
 def test_night_hour_is_reduced_for_22h_to_5h():
-    # 22:00 às 06:00 = 8 h reais; 7 h (22h-5h) são noturnas => 420 min valem 480 => 540 min de duração
-    r = run([(utc(10, 22), "entrada"), (utc(11, 6), "saida")], NIGHT)
+    # 22:00 às 06:00 = 8 h reais; 7 h (22h-5h) são noturnas => 420 min valem 480 => 540 min de duração (sem a prorrogação)
+    r = run([(utc(10, 22), "entrada"), (utc(11, 6), "saida")], replace(NIGHT, night_extension=False))
     d = day(r, 10)
     assert d.worked == 480 and d.night_minutes == 420 and d.reduced_minutes == 540
+
+
+def test_night_extension_after_5h_sumula_60():
+    # Cumpriu todo o período das 22h às 5h e seguiu até as 6h: a hora das 5h às 6h também é noturna (Súmula 60, II)
+    d = day(run([(utc(10, 22), "entrada"), (utc(11, 6), "saida")], NIGHT), 10)
+    assert (d.night_extended, d.night_minutes, d.reduced_minutes) == (60, 480, 549)
+    # Começou às 23h: não cumpriu todo o período noturno, então não há prorrogação
+    d = day(run([(utc(10, 23), "entrada"), (utc(11, 7), "saida")], NIGHT), 10)
+    assert (d.night_extended, d.night_minutes) == (0, 360)
+    # Intervalo depois da meia-noite: o turno continua no dia em que começou (antes, a 2ª parte ia para o dia seguinte)
+    r = run([(utc(10, 22), "entrada"), (utc(11, 2), "saida"), (utc(11, 3), "entrada"), (utc(11, 7), "saida")], NIGHT)
+    d = day(r, 10)
+    assert (d.worked, d.break_minutes, d.night_extended, d.night_minutes) == (480, 60, 120, 480)
+    assert day(r, 11).worked == 0
 
 
 def test_daytime_shift_has_no_night_reduction():

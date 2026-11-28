@@ -239,7 +239,9 @@ def test_night_shift_is_shown_on_the_day_it_started(client, world, db):
     assert first["rep"][0].startswith("22:00 Entrada")
     assert first["rep"][1].startswith("06:00 Saída") and first["rep"][1].endswith("(dia seguinte)")
     assert not any("06:00" in m for m in second["rep"])  # a saída não aparece solta no dia seguinte
-    assert first["worked"] == 480 and first["night"] == 420 and first["reduced"] == 540  # 7 h noturnas viram 8 h
+    # 22h às 5h (7 h) + a prorrogação das 5h às 6h (Súmula 60, II): 8 h noturnas, que valem 9h09
+    assert first["worked"] == 480 and first["night"] == 480 and first["reduced"] == 549 and first["night_extended"] == 60
+    assert e["totals"]["night_extended"] == 60
 
 
 def test_folha_de_ponto_is_one_portrait_page_with_treated_marks_and_signatures(client, world, treated_day):

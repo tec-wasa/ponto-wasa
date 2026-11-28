@@ -324,7 +324,7 @@ def _cycle(c: dict) -> dict:
     """Escala cíclica como fica guardada (data em ISO)."""
     # no PATCH, os campos com valor padrão podem não vir (exclude_unset)
     return {"work": c.get("work", 1), "off": c.get("off", 1), "start": c["start"].isoformat(),
-            "holidays_worked": bool(c.get("holidays_worked", True))}
+            "holidays_worked": bool(c.get("holidays_worked", True)), "night_extension": bool(c.get("night_extension", False))}
 
 
 def _closed_month_with_punches(db: Session, company_id: int, user_ids: list[int]) -> str | None:

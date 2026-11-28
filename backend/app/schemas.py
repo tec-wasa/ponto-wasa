@@ -181,6 +181,7 @@ class CycleIn(BaseModel):
     off: int = Field(1, ge=1, le=14)
     start: date
     holidays_worked: bool = True  # 12x36: feriado no dia de plantão é dia normal (CLT art. 59-A, parágrafo único)
+    night_extension: bool = False  # 12x36: pagar a prorrogação noturna depois das 5h (a CLT a considera compensada)
 
 
 class ScheduleIn(BaseModel):

@@ -76,10 +76,10 @@ export function cycleText(s: Schedule): string {
 }
 
 /** Formulário da escala: valores como o usuário digita. */
-export interface CycleForm { work: string; off: string; start: string; holidays: boolean }
+export interface CycleForm { work: string; off: string; start: string; holidays: boolean; nightExt?: boolean }
 
 export function cyclePayload(c: CycleForm | null) {
-  return c ? { work: Number(c.work), off: Number(c.off), start: c.start, holidays_worked: c.holidays } : null;
+  return c ? { work: Number(c.work), off: Number(c.off), start: c.start, holidays_worked: c.holidays, night_extension: !!c.nightExt } : null;
 }
 
 // --- Formulário ---------------------------------------------------------------
