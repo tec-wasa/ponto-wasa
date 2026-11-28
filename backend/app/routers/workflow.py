@@ -13,7 +13,7 @@ from ..deps import authorize_decision, client_ip, get_current_user, require, req
 from ..models import Absence, Adjustment, AuditLog, Closing, Company, Kiosk, Punch, User
 from ..schemas import AdjustmentIn, AdjustmentOut, DecisionIn
 from ..services import absences as absence_svc
-from ..services import audit, photos, signatures
+from ..services import audit, dayhistory, photos, signatures
 from ..services.mirror import ABSENCE_LABEL, month_days, summarize
 from ..services.punching import ALL_KINDS, KIND_LABEL, month_is_closed, month_of
 
@@ -241,9 +241,11 @@ def treatment(month: str, user_id: int, actor: User = Depends(require("team.view
                                                            "minutes": a.minutes})
             d += timedelta(days=1)
 
+    history = dayhistory.month_history(db, company, target, adjs, by_id, first, last, local_day)
     summary = summarize(month_days(db, target, company, year, mon))
     for d in summary["days"]:
         d["marks"], d["pending"], d["absences"] = marks.get(d["date"], []), pending.get(d["date"], []), absences.get(d["date"], [])
+        d["history"] = history.get(d["date"], [])
     return {
         "user": {"id": target.id, "name": target.name, "job_title": target.job_title},
         "month": month, "closed": month_is_closed(db, company.id, month),

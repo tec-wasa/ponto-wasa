@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import type { User } from "../types";
-import { KIND_LABEL, currentMonth, fmtMinutes, fmtMonth, fmtTime, localToUtcIso, shiftMonth, todayLocal } from "../util";
+import { KIND_LABEL, currentMonth, fmtDateTimeMin, fmtMinutes, fmtMonth, fmtTime, localToUtcIso, shiftMonth, todayLocal } from "../util";
 
 /** Gestão > Tratamento: o mês de uma pessoa, dia a dia, para a gestão corrigir o ponto por conta própria.
  * Nada apaga a marcação original: incluir e desconsiderar viram tratamentos aprovados (AEJ), com motivo, e podem ser desfeitos. */
@@ -16,7 +16,10 @@ interface Day {
   date: string; expected: number; worked: number; balance: number; status: string; warnings: string[]; justification: string | null;
   marks: Mark[]; pending: { adjustment_id: number; kind: string; at: string; label: string; reason: string }[];
   absences: { absence_id: number; label: string; status: string; minutes: number | null }[];
+  history: HistoryEvent[];
 }
+/** O que mudou no dia, da trilha de auditoria: quem fez, quando e o motivo. */
+interface HistoryEvent { at: string; by: string | null; text: string; note: string | null }
 interface Data {
   user: { id: number; name: string; job_title: string | null }; month: string; closed: boolean; can_treat: boolean; can_justify: boolean;
   totals: { worked_minutes: number; expected_minutes: number; balance_minutes: number; absences: number; justified_days: number; incomplete_days: number };
@@ -260,7 +263,24 @@ function DayRow({ d, tz, open, onToggle, editable, canJustify, userId, act }: {
         )}
         {mode === "incluir" && <IncludeForm date={d.date} tz={tz} suggested={suggested} userId={userId} act={act} onDone={() => setMode("")} />}
         {mode === "justificar" && <JustifyForm date={d.date} userId={userId} act={act} onDone={() => setMode("")} />}
+        {d.history.length > 0 && <DayHistory events={d.history} tz={tz} />}
       </div>
+    </details>
+  );
+}
+
+function DayHistory({ events, tz }: { events: HistoryEvent[]; tz: string }) {
+  return (
+    <details className="day-history">
+      <summary className="small">Histórico do dia ({events.length})</summary>
+      <ol>
+        {events.map((e, i) => (
+          <li key={i} className="small">
+            <span className="muted">{fmtDateTimeMin(e.at, tz)} · {e.by ?? "Sistema"}</span>
+            <span>{e.text}{e.note ? `: “${e.note}”` : ""}</span>
+          </li>
+        ))}
+      </ol>
     </details>
   );
 }

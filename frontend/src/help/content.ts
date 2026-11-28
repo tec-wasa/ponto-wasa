@@ -658,6 +658,10 @@ export const TOPICS: Topic[] = [
         text: "Se a pessoa já pediu correção para aquele dia, o pedido aparece em destaque com o link **Decidir em Aprovações**.",
       },
       {
+        h: "Histórico do dia",
+        text: "No fim de cada dia, **Histórico do dia** mostra tudo o que mudou nele: quem incluiu, desconsiderou ou desfez uma batida, quem pediu e quem aprovou ou recusou, as justificativas lançadas e as inconsistências resolvidas, com data, hora e motivo. Vem da trilha de auditoria; o motivo das ausências não aparece, por poder conter dado de saúde.",
+      },
+      {
         warn: "Mês fechado não aceita correções: reabra em Empresa > Fechamento. Uma correção da gestão não é decidida por ninguém: ela já entra aprovada.",
       },
     ],

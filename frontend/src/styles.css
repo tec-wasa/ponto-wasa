@@ -498,3 +498,8 @@ a.icon-btn { text-decoration: none; font-weight: 700; font-size: 17px; }
   .help-topic > summary::after { display: none; }
 }
 
+/* Tratamento: histórico de alterações do dia */
+.day-history { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 6px; }
+.day-history > summary { cursor: pointer; color: var(--text-muted); min-height: 32px; display: flex; align-items: center; }
+.day-history ol { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--border); }
+.day-history li { display: flex; flex-direction: column; gap: 1px; padding: 4px 0; }
