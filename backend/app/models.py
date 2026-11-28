@@ -97,6 +97,8 @@ class Schedule(Base):
     # Escala cíclica: {"work": 1, "off": 1, "start": "2026-11-02", "holidays_worked": true} (12x36). Com ela, os dias de
     # trabalho seguem o ciclo a partir de "start" (um dia de trabalho), e não os dias da semana.
     cycle: Mapped[dict | None] = mapped_column(JSON, default=None)
+    # Intervalo pré-assinalado (CLT art. 74, § 2º): a pessoa não bate o intervalo; o da jornada é descontado do dia
+    break_preassigned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class User(Base):

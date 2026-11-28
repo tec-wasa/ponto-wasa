@@ -69,6 +69,9 @@ class ScheduleRule:
     # Súmula 60, II: horas depois das 5h de quem cumpriu todo o período noturno também são noturnas. Na 12x36 a prorrogação
     # é considerada compensada (art. 59-A, parágrafo único), salvo convenção: aí fica desligada por padrão.
     night_extension: bool = True
+    # Intervalo pré-assinalado (CLT art. 74, § 2º): por dia da semana, (início "HH:MM", minutos). Quem bate só entrada e
+    # saída tem esse intervalo descontado, desde que a jornada do dia o cubra inteiro.
+    preassigned_breaks: dict[int, tuple[str, int]] = field(default_factory=dict)
     break_indemnified: bool = False  # escala sem intervalo previsto (12x36 com intervalo indenizado, art. 59-A)
 
     def daily(self, weekday: int) -> int:
@@ -169,6 +172,20 @@ def compute_month(
             current_in = None
     if current_in is not None:
         open_in[shift_key(current_in)] = True
+
+    if rule.preassigned_breaks:  # intervalo pré-assinalado: o par único do dia é dividido em volta do intervalo previsto
+        for key, plist in pairs.items():
+            brk = rule.preassigned_breaks.get(key.weekday())
+            if len(plist) != 1 or not brk or brk[1] <= 0:
+                continue
+            a, b = plist[0]
+            h, m = (int(x) for x in brk[0].split(":"))
+            bs = datetime(key.year, key.month, key.day, h, m, tzinfo=a.tzinfo)
+            if bs < a:  # turno da noite com o intervalo depois da meia-noite
+                bs += timedelta(days=1)
+            be = bs + timedelta(minutes=brk[1])
+            if a < bs and be < b:
+                plist[:] = [(a, bs), (be, b)]
 
     for when, kind in local:
         d = when.date()

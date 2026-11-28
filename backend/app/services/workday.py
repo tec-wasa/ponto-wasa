@@ -163,6 +163,18 @@ def cycle_label(s: Schedule | None) -> str | None:
     return f"{work}x{off}"
 
 
+def preassigned_breaks(s: Schedule | None) -> dict[int, tuple[str, int]]:
+    """Intervalo pré-assinalado de cada dia da semana: (início, minutos). Vazio quando a jornada não usa."""
+    if not s or not getattr(s, "break_preassigned", False):
+        return {}
+    out = {}
+    for wd in range(7):
+        p = plan_or_base(s, wd)
+        if p.break_minutes > 0:
+            out[wd] = (p.break_start, p.break_minutes)
+    return out
+
+
 def night_extension(s: Schedule | None) -> bool:
     """Prorrogação noturna depois das 5h (Súmula 60, II). Na 12x36 ela é considerada compensada (CLT art. 59-A, parágrafo
     único): fica desligada, salvo se a escala pedir (convenção coletiva)."""

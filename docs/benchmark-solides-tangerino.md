@@ -57,7 +57,7 @@ No portal, a regra de cálculo é um cadastro à parte, com nome, que se vincula
 | Horário **por dia da semana** (quantidade de períodos por dia) | Sim | ✅ implementado em 28/11/2026: horário próprio por dia da semana (início, carga e intervalo), com carga semanal e aviso acima de 44 h; vale para o espelho, o atraso no painel, a folha, o espelho detalhado e o AEJ (um horário contratual por dia diferente). Até dois períodos por dia | — |
 | **Escala cíclica** (12x36, 6x1, 5x2 alternado) | Sim | ✅ implementado em 28/11/2026: escala de revezamento NxM a partir do primeiro plantão (modelos 12x36 diurno e noturno); feriado no plantão como dia normal (art. 59-A), extra do plantão como dia útil e folga trabalhada como descanso, sem DSR a descontar e com intervalo indenizado. Duas equipes = duas jornadas | — |
 | **Escala livre** (sem horário fixo) | Sim | 🟡 dá para simular com tolerância | P3 |
-| **Intervalo pré-assinalado** (Art. 74 §2º: a pessoa não bate o almoço) | Sim | ❌ | P2 |
+| **Intervalo pré-assinalado** (Art. 74 §2º: a pessoa não bate o almoço) | Sim | ✅ implementado em 28/11/2026: opção na jornada; só entrada e saída, e o intervalo previsto do dia é descontado quando a jornada o cobre (se bater o intervalo, vale o batido) | — |
 | **Ignorar feriado** em uma escala | Sim | ❌ o feriado vale para todos | P3 |
 | Escala **"Não registra ponto"** | Sim | ✅ (`tracks_time`) | — |
 | **Abonar horário** fixo de um dia da escala | Sim | ❌ | P3 |

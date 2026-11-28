@@ -1039,6 +1039,15 @@ export const TOPICS: Topic[] = [
         tip: "Num dia sem intervalo, a pessoa bate só entrada e saída naquele dia. Na lista de jornadas, os dias com o mesmo horário aparecem juntos (ex.: Seg a Qui).",
       },
       {
+        h: "Intervalo pré-assinalado (a pessoa não bate o almoço)",
+        steps: [
+          "No formulário da jornada (criar ou **Editar jornada**), com intervalo maior que 0, marque **Intervalo pré-assinalado**.",
+          "Quem usa a jornada passa a bater só **entrada** e **saída**. O intervalo previsto (ex.: 12:00 às 13:00) é descontado do dia.",
+          "Se a pessoa bater o intervalo mesmo assim, vale o que foi batido. Se ela sair antes do intervalo, nada é descontado.",
+        ],
+        tip: "A CLT (art. 74, § 2º) permite pré-assinalar o intervalo: ele aparece na folha de ponto e no espelho como parte do horário contratual. Se a pessoa não tirar o intervalo de verdade, registre a correção no Tratamento.",
+      },
+      {
         h: "Escala de revezamento (12x36, 6x1…)",
         steps: [
           "Em **Criar uma jornada**, toque no modelo **12x36 diurno** ou **12x36 noturno**, ou marque **Escala de revezamento** e informe os dias de trabalho e de folga seguidos (12x36 = 1 e 1; 6x1 = 6 e 1).",

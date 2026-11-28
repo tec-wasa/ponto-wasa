@@ -312,6 +312,7 @@ def create_schedule(
         weekdays=",".join(str(d) for d in wds),
         daily_minutes=body.daily_minutes, break_minutes=body.break_minutes,
         tolerance_minutes=body.tolerance_minutes, crosses_midnight=body.crosses_midnight, day_plans=plans, cycle=cycle,
+        break_preassigned=body.break_preassigned,
     )
     db.add(sched)
     db.flush()

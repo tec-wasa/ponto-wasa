@@ -159,6 +159,7 @@ export interface Schedule {
   /** Escala cíclica (12x36, 6x1...): os dias de trabalho seguem o ciclo a partir de `start`, não os dias da semana. */
   cycle?: { work: number; off: number; start: string; holidays_worked: boolean; night_extension?: boolean } | null;
   cycle_label?: string | null;
+  break_preassigned?: boolean; // CLT art. 74, § 2º: a pessoa não bate o intervalo
 }
 
 export interface DayPlan { start_time: string; daily_minutes: number; break_start: string; break_minutes: number }

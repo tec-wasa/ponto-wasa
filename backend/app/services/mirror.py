@@ -22,6 +22,7 @@ def schedule_rule(sched: Schedule | None) -> ScheduleRule:
         cycle=workday.cycle_of(sched), holidays_worked=workday.holidays_worked(sched),
         break_indemnified=bool(workday.cycle_of(sched)) and sched.break_minutes == 0,
         night_extension=workday.night_extension(sched),
+        preassigned_breaks=workday.preassigned_breaks(sched),
     )
 
 

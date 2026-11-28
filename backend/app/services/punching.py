@@ -68,7 +68,7 @@ def has_break(db: Session, user: User, at: datetime | None = None) -> bool:
     from . import workday
 
     s = db.get(Schedule, user.schedule_id) if user.schedule_id else None
-    if not s:
+    if not s or s.break_preassigned:  # pré-assinalado (art. 74, § 2º): só entrada e saída
         return False
     company = db.get(Company, user.company_id)
     day = (at or utcnow()).replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(company.timezone)).date()

@@ -195,6 +195,22 @@ function DayPlansEditor({ days, base, rows, onRows }: {
   );
 }
 
+/** Intervalo pré-assinalado: só aparece quando a jornada tem intervalo. */
+function PreassignedBreak({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        Intervalo pré-assinalado (a pessoa não bate o intervalo)
+        <span className="muted small" style={{ display: "block", fontWeight: 400 }}>
+          CLT art. 74, § 2º: o intervalo da jornada fica registrado e é descontado do dia. A pessoa bate só entrada e saída; se bater o
+          intervalo mesmo assim, vale o que foi batido.
+        </span>
+      </span>
+    </label>
+  );
+}
+
 function Schedules({ readOnly }: { readOnly: boolean }) {
   const [list, setList] = useState<Schedule[]>([]);
   const [name, setName] = useState("");
@@ -207,12 +223,13 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
   const [crosses, setCrosses] = useState(false);
   const [plans, setPlans] = useState<Record<number, PlanForm> | null>(null);
   const [cyc, setCyc] = useState<CycleForm | null>(null);
+  const [pre, setPre] = useState(false);
   const { company } = useAuth();
   const today = todayLocal(company!.timezone);
   const [change, setChange] = useState<{ id: number; value: boolean } | null>(null); // confirmação na própria tela
   const [editing, setEditing] = useState<{
     id: number; name: string; days: number[]; hours: string; brk: string; tol: string; start: string; brkStart: string; plans: Record<number, PlanForm> | null;
-    cyc: CycleForm | null;
+    cyc: CycleForm | null; pre: boolean;
   } | null>(null);
   const [removing, setRemoving] = useState<number | null>(null);
   const n = useNotice();
@@ -240,7 +257,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
       await api(`/schedules/${editing.id}`, {
         method: "PATCH",
         body: {
-          name: editing.name, daily_minutes: Math.round(Number(editing.hours) * 60), break_minutes: Number(editing.brk),
+          name: editing.name, break_preassigned: editing.pre && Number(editing.brk) > 0, daily_minutes: Math.round(Number(editing.hours) * 60), break_minutes: Number(editing.brk),
           tolerance_minutes: Number(editing.tol), start_time: editing.start, break_start: editing.brkStart,
           ...(editing.cyc
             ? { cycle: cyclePayload(editing.cyc) }
@@ -276,12 +293,14 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
         body: {
           name, weekdays: days, daily_minutes: Math.round(Number(hours) * 60), break_minutes: Number(brk),
           tolerance_minutes: Number(tol), start_time: start, break_start: brkStart, crosses_midnight: crosses,
+          break_preassigned: pre && Number(brk) > 0,
           ...(cyc ? { cycle: cyclePayload(cyc) } : { day_plans: dayPlansPayload(days, { start, hours, brk, brkStart }, plans) }),
         },
       });
       setName("");
       setPlans(null);
       setCyc(null);
+      setPre(false);
       n.ok("Jornada criada.");
       await load();
     } catch (err) {
@@ -301,6 +320,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
               <span key={d} className={`pill ${s.weekdays.split(",").includes(String(i)) ? "" : "off-pill"}`}>{d}</span>
             ))}
             {s.crosses_midnight && <span className="pill warn-pill">Vira a meia-noite</span>}
+            {s.break_preassigned && <span className="pill">Intervalo pré-assinalado</span>}
           </div>
           {s.cycle ? (
             <p className="muted small" style={{ margin: 0 }}>
@@ -335,7 +355,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
                 setEditing({ id: s.id, name: s.name, days, ...base, tol: String(s.tolerance_minutes),
                   plans: hasOwnPlans(s) ? formRows(days, base, s.day_plans) : null,
                   cyc: s.cycle ? { work: String(s.cycle.work), off: String(s.cycle.off), start: s.cycle.start, holidays: s.cycle.holidays_worked,
-                    nightExt: !!s.cycle.night_extension } : null });
+                    nightExt: !!s.cycle.night_extension } : null, pre: !!s.break_preassigned });
               }}>Editar jornada</button>
               <button className="danger" onClick={() => setRemoving(s.id)}>Excluir</button>
             </div>
@@ -368,6 +388,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
                 {Number(editing.brk) > 0 && <label>Início do intervalo<input type="time" required value={editing.brkStart} onChange={(e) => setEditing({ ...editing, brkStart: e.target.value })} /></label>}
               </div>
               <BreakHint hours={editing.hours} brk={editing.brk} cyclic={!!editing.cyc} />
+              {Number(editing.brk) > 0 && <PreassignedBreak checked={editing.pre} onChange={(v) => setEditing({ ...editing, pre: v })} />}
               {!editing.cyc && (
                 <DayPlansEditor days={editing.days} base={{ start: editing.start, hours: editing.hours, brk: editing.brk, brkStart: editing.brkStart }}
                   rows={editing.plans} onRows={(p) => setEditing({ ...editing, plans: p })} />
@@ -402,7 +423,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
                 <button type="button" key={p.label} className="fchip" onClick={() => {
                   if (!name.trim()) setName(p.name);
                   setHours(p.hours); setBrk(p.brk); setStart(p.start); setBrkStart(p.brkStart); setDays([0, 1, 2, 3, 4]); setCrosses(!!p.crosses); setPlans(null);
-                  setCyc(p.cycle ? { work: "1", off: "1", start: today, holidays: true } : null);
+                  setCyc(p.cycle ? { work: "1", off: "1", start: today, holidays: true } : null); setPre(false);
                 }}>{p.label}</button>
               ))}
             </div>
@@ -425,6 +446,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
               {Number(brk) > 0 && <label>Início do intervalo<input type="time" required value={brkStart} onChange={(e) => setBrkStart(e.target.value)} /></label>}
             </div>
             <BreakHint hours={hours} brk={brk} cyclic={!!cyc} />
+            {Number(brk) > 0 && <PreassignedBreak checked={pre} onChange={setPre} />}
             {!cyc && <DayPlansEditor days={days} base={{ start, hours, brk, brkStart }} rows={plans} onRows={setPlans} />}
             <label className="check">
               <input type="checkbox" checked={crosses} onChange={(e) => setCrosses(e.target.checked)} />

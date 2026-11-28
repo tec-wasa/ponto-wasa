@@ -195,6 +195,7 @@ class ScheduleIn(BaseModel):
     crosses_midnight: bool = False  # turno que começa num dia e termina no outro
     day_plans: dict[int, DayPlanIn] | None = None  # 0 = segunda; só os dias com horário diferente do padrão
     cycle: CycleIn | None = None  # escala cíclica (12x36...): os dias de trabalho seguem o ciclo, não `weekdays`
+    break_preassigned: bool = False  # CLT art. 74, § 2º: o intervalo não é batido, é descontado do horário da jornada
 
 
 class SchedulePatch(BaseModel):
@@ -210,6 +211,7 @@ class SchedulePatch(BaseModel):
     crosses_midnight: bool | None = None
     day_plans: dict[int, DayPlanIn] | None = None  # {} apaga os horários próprios
     cycle: CycleIn | None = None  # null explícito volta à jornada semanal (informe também `weekdays`)
+    break_preassigned: bool | None = None
 
 
 class ScheduleOut(ORM):
@@ -224,6 +226,7 @@ class ScheduleOut(ORM):
     crosses_midnight: bool = False
     day_plans: dict[str, dict] | None = None
     cycle: dict | None = None
+    break_preassigned: bool = False
     week_minutes: int = 0  # na escala cíclica, a média semanal
     cycle_label: str | None = None  # "12x36", "6x1"...
 

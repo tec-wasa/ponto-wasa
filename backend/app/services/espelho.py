@@ -30,6 +30,13 @@ def _hh_mm(hhmm4: str) -> str:
 
 
 def contract_text(s: Schedule | None) -> dict:
+    out = _contract_text(s)
+    if s and s.break_preassigned and workday.preassigned_breaks(s):
+        out["text"] += " (intervalo pré-assinalado, CLT art. 74, § 2º)"
+    return out
+
+
+def _contract_text(s: Schedule | None) -> dict:
     if not s:
         return {"name": "Não cadastrado", "days": [], "text": "Sem horário contratual cadastrado", "daily_minutes": 0}
     days = workday.weekdays(s)
