@@ -9,6 +9,7 @@ import { type Kind, SLOT_LABEL, currentCycle, isDayClosed, nextKind, remainingKi
 import { QUEUE_EVENT, notifyQueue, runSync } from "../sync";
 import type { Punch as PunchT } from "../types";
 import { fmtDateTime, fmtTime, parseUtc } from "../util";
+import { SignaturePrompt } from "./Signatures";
 
 /** 01 = aplicativo mobile (PWA instalado); 02 = navegador. */
 const COLLECTOR = window.matchMedia?.("(display-mode: standalone)").matches ? "01" : "02";
@@ -292,6 +293,7 @@ export default function Punch({ online }: { online: boolean }) {
   return (
     <div className="punch-layout">
       <Greeting name={user?.name ?? ""} tz={tz} />
+      <SignaturePrompt />
       <div className="punch-main">
       {camera && (
         <CameraCapture

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GROUPS, TOPICS } from "./content";
 
-const ROUTES = ["/", "/registros", "/solicitacoes", "/banco", "/conta", "/mais", "/gestao", "/gestao/aprovacoes", "/gestao/espelhos",
+const ROUTES = ["/", "/registros", "/solicitacoes", "/banco", "/assinaturas", "/conta", "/mais", "/gestao", "/gestao/aprovacoes", "/gestao/espelhos", "/gestao/assinaturas",
   "/gestao/tratamento", "/gestao/inconsistencias", "/gestao/banco", "/gestao/ausencias", "/gestao/relatorios", "/gestao/folha", "/gestao/cadastros", "/gestao/empresa"];
 
 describe("manual", () => {

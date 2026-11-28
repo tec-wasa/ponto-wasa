@@ -131,7 +131,7 @@ valer depois de aprovada.
 |---|---|---|---|
 | **Data de fechamento** que trava alterações anteriores; **fechamento automático a cada 90 dias**; histórico | Sim | ✅ fechamento por mês, com auditoria; 🟡 sem fechamento automático | P3 |
 | Fechamento **por pessoa** (aba Colaboradores) | Sim | ❌ só da empresa | P3 |
-| **Assinatura eletrônica da folha de ponto pelo colaborador** no aplicativo (foto exigida, solicitação em lote por filtro, situação de cada assinatura e do processamento em lote) | Sim | 🟡 bloco de ciência para assinar no papel; PDF assinado pela empresa (ICP) | **P1**: acaba com o papel no fim do mês |
+| **Assinatura eletrônica da folha de ponto pelo colaborador** no aplicativo (foto exigida, solicitação em lote por filtro, situação de cada assinatura e do processamento em lote) | Sim | ✅ implementado em 28/11/2026: Gestão › Assinaturas pede a assinatura do mês fechado (todos ou marcados) e mostra a situação de cada um; a pessoa assina em Meu ponto › Assinar folha (senha ou sessão Google) ou discorda com o motivo; PDF com página de comprovante e hash, selo ICP quando configurado; ZIP das assinadas. Sem foto exigida | — |
 | Atestados com situação **Em análise / Ciente / Em desacordo** (resposta do colaborador) | Sim | 🟡 temos aprovação; não temos "ciente / em desacordo" do colaborador | P3 |
 | Arquivos fiscais: **importar AFD** de relógio físico + histórico de exportações | Sim | ✅ AFD/AEJ exportam; 🟡 importação só por CSV | P3 |
 | **Comparativo de marcações externas** (nossas × de outro relógio) | Sim | 🟡 temos a importação | P3 |

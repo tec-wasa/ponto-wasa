@@ -370,7 +370,7 @@ label.check input { width: 22px; min-height: 22px; height: 22px; margin: 2px 0 0
 
 /* Coluna lateral do desktop (design.md: grade 1fr + 340px; no celular, faixa de chips da equipe) */
 .punch-layout { display: flex; flex-direction: column; }
-.punch-layout > .greeting { order: 0; }
+.punch-layout > .greeting, .punch-layout > .sign-prompt { order: 0; }
 .punch-layout > .punch-side { order: 1; }
 .punch-layout > .punch-main { order: 2; }
 .punch-side .side-week, .punch-side .side-team { display: none; }
@@ -379,7 +379,7 @@ label.check input { width: 22px; min-height: 22px; height: 22px; margin: 2px 0 0
 @media (min-width: 768px) {
   main:has(.punch-layout), main:has(.month-panel) { max-width: 1120px; }
   .punch-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 24px; align-items: start; }
-  .punch-layout > .greeting { grid-column: 1 / -1; }
+  .punch-layout > .greeting, .punch-layout > .sign-prompt { grid-column: 1 / -1; }
   .punch-layout > .punch-main, .punch-layout > .punch-side { order: 0; }
   .punch-side .side-week, .punch-side .side-team { display: block; }
   .team-chips { display: none; }

@@ -28,6 +28,7 @@ from .routers import (
     photos,
     punches,
     reports,
+    signatures,
     workflow,
 )
 from .services import arp
@@ -60,7 +61,7 @@ app = FastAPI(
 )
 observability.install(app)
 
-for r in (auth.router, admin.router, punches.router, workflow.router, exports.router, panel.router, absences.router, reports.router, photos.router, kiosk.router, holidays.router, imports.router, inconsistencies.router, payroll.router):
+for r in (auth.router, admin.router, punches.router, workflow.router, exports.router, panel.router, absences.router, reports.router, photos.router, kiosk.router, holidays.router, imports.router, inconsistencies.router, payroll.router, signatures.router):
     app.include_router(r, prefix=API_PREFIX)
 
 

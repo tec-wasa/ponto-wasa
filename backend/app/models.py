@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -319,6 +320,35 @@ class InconsistencyResolution(Base):
     note: Mapped[str] = mapped_column(Text)
     resolved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
     resolved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class MirrorSignature(Base):
+    """Assinatura eletrônica da folha de ponto do mês pelo colaborador (Lei 14.063/2020, art. 4º, I; Portaria 671, art. 84).
+
+    A gestão pede a assinatura de um mês fechado: a folha daquele momento fica guardada (`document`, com o SHA-256 em
+    `document_sha256`). A pessoa assina (confirmando a senha, ou na sessão do Google) ou discorda, com o motivo. Ao assinar,
+    o PDF recebe uma página de comprovante (quem, quando, IP, aparelho, hash) e, havendo certificado, o selo ICP da empresa.
+    Nada é apagado: cancelar só tira o pedido de vigência, e o documento e a evidência continuam guardados.
+    """
+    __tablename__ = "mirror_signatures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    month: Mapped[str] = mapped_column(String(7), index=True)  # YYYY-MM
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending|signed|disagreed|cancelled
+    document: Mapped[bytes] = mapped_column(LargeBinary)  # folha de ponto pedida para assinatura
+    document_sha256: Mapped[str] = mapped_column(String(64))
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    requested_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)  # assinou ou discordou
+    method: Mapped[str | None] = mapped_column(String(20), default=None)  # senha | google
+    ip: Mapped[str | None] = mapped_column(String(64), default=None)
+    user_agent: Mapped[str | None] = mapped_column(String(300), default=None)
+    reason: Mapped[str | None] = mapped_column(Text, default=None)  # motivo da discordância
+    signed_document: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)  # folha + comprovante (+ selo ICP)
+    cancelled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    cancel_note: Mapped[str | None] = mapped_column(String(300), default=None)
 
 
 class AuditLog(Base):

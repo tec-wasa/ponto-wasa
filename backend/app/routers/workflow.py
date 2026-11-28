@@ -13,7 +13,7 @@ from ..deps import authorize_decision, client_ip, get_current_user, require, req
 from ..models import Absence, Adjustment, AuditLog, Closing, Company, Kiosk, Punch, User
 from ..schemas import AdjustmentIn, AdjustmentOut, DecisionIn
 from ..services import absences as absence_svc
-from ..services import audit, photos
+from ..services import audit, photos, signatures
 from ..services.mirror import ABSENCE_LABEL, month_days, summarize
 from ..services.punching import ALL_KINDS, KIND_LABEL, month_is_closed, month_of
 
@@ -324,7 +324,8 @@ def reopen_month(
     if not row or row.status != "closed":
         raise HTTPException(409, "Mês não está fechado")
     row.status = "open"
-    audit.log(db, actor, "reopen", "closing", month, before={"status": "closed"}, after={"status": "open"},
+    cancelled = signatures.cancel_open_on_reopen(db, actor.company_id, month, actor)  # a folha pode mudar: pedidos sem resposta caem
+    audit.log(db, actor, "reopen", "closing", month, before={"status": "closed"}, after={"status": "open", "signatures_cancelled": cancelled},
               ip=client_ip(request))
     db.commit()
     return {"month": month, "status": "open"}

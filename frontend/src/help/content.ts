@@ -268,6 +268,28 @@ export const TOPICS: Topic[] = [
     ],
   },
   {
+    id: "assinar-folha",
+    group: "Meu ponto",
+    title: "Assinar a folha de ponto no aplicativo",
+    who: "Quem registra ponto",
+    need: ["punch"],
+    where: { path: "/assinaturas", label: "Assinar folha" },
+    summary: "Conferir a folha do mês que a empresa enviou e assinar no aplicativo, ou discordar e dizer o que está errado.",
+    blocks: [
+      {
+        steps: [
+          "Quando a empresa envia a folha do mês, aparece um aviso na tela inicial. Toque nele ou abra **Assinar folha**.",
+          "Toque em **Ver a folha (PDF)** e confira os dias, as horas e os totais.",
+          "Se estiver tudo certo, toque em **Assinar**, marque a confirmação e digite a sua senha. Quem entrou com o Google não digita senha.",
+          "Se algo estiver errado, toque em **Discordar** e escreva o que está errado. A gestão corrige e envia de novo.",
+        ],
+      },
+      {
+        tip: "Depois de assinada, a folha ganha uma página de comprovante, com a data, a hora e o código que identifica o documento. Baixe quando quiser em **Assinar folha**.",
+      },
+    ],
+  },
+  {
     id: "sem-internet",
     group: "Meu ponto",
     title: "Registrar sem internet",
@@ -629,6 +651,37 @@ export const TOPICS: Topic[] = [
       },
       {
         warn: "Mês fechado não aceita correções: reabra em Empresa > Fechamento. Uma correção da gestão não é decidida por ninguém: ela já entra aprovada.",
+      },
+    ],
+  },
+  {
+    id: "assinaturas",
+    group: "Gestão do dia a dia",
+    title: "Assinaturas da folha de ponto",
+    who: "RH e Administração pedem; gestores acompanham a equipe",
+    need: ["team.view"],
+    where: { path: "/gestao/assinaturas", label: "Assinaturas" },
+    summary: "Pedir que cada pessoa assine a folha do mês no aplicativo, acompanhar quem assinou, quem discordou e quem falta, e baixar as folhas assinadas.",
+    blocks: [
+      {
+        steps: [
+          "Feche o mês em **Empresa > Fechamento**: a folha não pode mudar depois de enviada.",
+          "Em **Assinaturas**, escolha o mês e toque em **Pedir assinatura de todos**, ou marque algumas pessoas e peça só delas.",
+          "Cada pessoa vê o aviso ao abrir o aplicativo e assina com a senha, ou discorda escrevendo o motivo.",
+          "Para quem discordou: corrija o ponto (reabra o mês, trate no Tratamento e feche de novo) e toque em **Pedir de novo**.",
+          "Baixe as folhas assinadas uma a uma ou todas no **ZIP**.",
+        ],
+      },
+      {
+        h: "O que fica guardado",
+        list: [
+          "A folha enviada, exatamente como estava, com o código SHA-256 que a identifica.",
+          "Na folha assinada: uma página de comprovante com nome, CPF, data e hora, IP, aparelho e a forma de autenticação. Com certificado ICP-Brasil configurado, a empresa também sela o PDF.",
+          "Cancelar um pedido não apaga nada: o documento e o histórico continuam guardados e vão para a auditoria.",
+        ],
+      },
+      {
+        warn: "Reabrir o mês cancela os pedidos ainda sem resposta. As folhas já assinadas ficam como estão: se o ponto mudar, cancele a assinatura antiga e peça de novo.",
       },
     ],
   },

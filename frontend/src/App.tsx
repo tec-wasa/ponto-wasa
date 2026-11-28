@@ -11,6 +11,8 @@ import { Privacy, Terms } from "./pages/Legal";
 import Help from "./pages/Help";
 import Inconsistencies from "./pages/Inconsistencies";
 import Payroll from "./pages/Payroll";
+import Signatures from "./pages/Signatures";
+import TeamSignatures from "./pages/TeamSignatures";
 import Login from "./pages/Login";
 import Mirror from "./pages/Mirror";
 import More from "./pages/More";
@@ -64,6 +66,7 @@ export function areaItems(can: (p: Permission) => boolean) {
     { to: "/registros", label: "Registros", hint: "Espelho do mês e comprovantes", icon: <IconList /> },
     { to: "/solicitacoes", label: "Solicitações", hint: "Corrigir marcação, atestado ou abono", icon: <IconClock /> },
     { to: "/banco", label: "Banco de horas", hint: "Saldo e extrato" },
+    { to: "/assinaturas", label: "Assinar folha", hint: "Folha de ponto do mês para conferir e assinar" },
   ] : [];
   const team = can("team.view");
   const empresa = [
@@ -74,6 +77,7 @@ export function areaItems(can: (p: Permission) => boolean) {
     ...(team ? [{ to: "/gestao", label: "Painel", hint: "Quem está trabalhando agora", icon: <IconPeople />, end: true }] : []),
     ...(can("approvals") ? [{ to: "/gestao/aprovacoes", label: "Aprovações", hint: "Ajustes e ausências aguardando decisão", icon: <IconClock /> }] : []),
     ...(team ? [{ to: "/gestao/espelhos", label: "Espelhos", hint: "Espelho de ponto de cada pessoa", icon: <IconList /> }] : []),
+    ...(team ? [{ to: "/gestao/assinaturas", label: "Assinaturas", hint: "Quem assinou a folha do mês, quem discordou e quem falta" }] : []),
     ...(can("approvals") ? [{ to: "/gestao/tratamento", label: "Tratamento", hint: "Corrigir o ponto do mês de cada pessoa" }] : []),
     ...(team ? [{ to: "/gestao/inconsistencias", label: "Inconsistências", hint: "Falta, intervalo, 11 h entre jornadas, 7º dia, horas extras" }] : []),
     ...(team ? [{ to: "/gestao/banco", label: "Banco de horas", hint: "Saldos e lançamentos" }] : []),
@@ -190,9 +194,11 @@ export default function App() {
           {punches && <Route path="/registros" element={<Mirror mode="self" />} />}
           {punches && <Route path="/solicitacoes" element={<MyRequests />} />}
           {punches && <Route path="/banco" element={<MyBank />} />}
+          {punches && <Route path="/assinaturas" element={<Signatures />} />}
           {can("team.view") && <Route path="/gestao" element={<Team />} />}
           {can("approvals") && <Route path="/gestao/aprovacoes" element={<Approvals />} />}
           {can("team.view") && <Route path="/gestao/espelhos" element={<Mirror mode="team" />} />}
+          {can("team.view") && <Route path="/gestao/assinaturas" element={<TeamSignatures />} />}
           {can("approvals") && <Route path="/gestao/tratamento" element={<Treatment />} />}
           {can("team.view") && <Route path="/gestao/inconsistencias" element={<Inconsistencies />} />}
           {can("team.view") && <Route path="/gestao/banco" element={<TeamBank />} />}

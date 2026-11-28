@@ -12,6 +12,7 @@ pydantic-settings==2.15.0
 pyHanko==0.37.0
 pyhanko-certvalidator==0.32.1
 PyJWT==2.15.0
+pypdf==6.19.0
 segno==1.6.6
 SQLAlchemy==2.0.54
 tzdata==2026.4
