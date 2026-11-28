@@ -1001,7 +1001,7 @@ export const TOPICS: Topic[] = [
     who: "RH e Administração",
     need: ["schedules.manage"],
     where: { path: "/gestao/cadastros", label: "Cadastros" },
-    summary: "Criar e ajustar os horários: dias de trabalho, carga diária, intervalo, tolerância e horários de referência.",
+    summary: "Criar e ajustar os horários: dias de trabalho, carga diária, intervalo, tolerância, horários de referência e horário diferente por dia da semana.",
     blocks: [
       {
         h: "Criar",
@@ -1017,6 +1017,16 @@ export const TOPICS: Topic[] = [
           "Para turnos noturnos, marque a opção de a jornada virar a meia-noite (terminar no dia seguinte). Ela também pode ser ligada depois, na lista de jornadas.",
           "Toque em **Criar jornada**. Depois, escolha a jornada no cadastro de cada pessoa.",
         ],
+      },
+      {
+        h: "Horário diferente em alguns dias da semana",
+        steps: [
+          "No formulário da jornada (criar ou **Editar jornada**), marque **Horário diferente em alguns dias**.",
+          "Aparece uma linha para cada dia de trabalho, já com o horário padrão. Mude só os dias diferentes: por exemplo, sexta com carga **7** ou sábado com carga **4** e intervalo **0**.",
+          "Confira a **Carga semanal** logo abaixo: o formulário avisa quando passa de 44 h.",
+          "Salve. O Espelho, o atraso no Painel, a folha de ponto e o AEJ passam a usar o horário de cada dia.",
+        ],
+        tip: "Num dia sem intervalo, a pessoa bate só entrada e saída naquele dia. Na lista de jornadas, os dias com o mesmo horário aparecem juntos (ex.: Seg a Qui).",
       },
       {
         h: "Meio período e estágio (4 h sem intervalo)",

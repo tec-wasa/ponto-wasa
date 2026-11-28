@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Absence, Adjustment, Company, Punch, Schedule, User
+from . import workday
 from .holidays import company_holidays
 from .timecalc import DayResult, Justification, ScheduleRule, compute_month
 
@@ -17,6 +18,7 @@ def schedule_rule(sched: Schedule | None) -> ScheduleRule:
         weekdays=tuple(int(x) for x in sched.weekdays.split(",") if x),
         daily_minutes=sched.daily_minutes,
         tolerance_minutes=sched.tolerance_minutes, crosses_midnight=sched.crosses_midnight,
+        daily_by_weekday=workday.daily_by_weekday(sched),
     )
 
 

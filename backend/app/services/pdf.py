@@ -88,7 +88,8 @@ def espelho_pdf(e: dict) -> bytes:
         ("Empregador", f"{emp['name']} - CNPJ/CPF {emp['id']}" + (f" - CAEPF/CNO {emp['caepf_cno']}" if emp.get("caepf_cno") else "")),
         ("Trabalhador", f"{w['name']} - CPF {_fmt_cpf(w['cpf'])} - Admissão {_br_date(w['admitted_at'])} - Cargo/função: {w['job_title']}"),
         ("Período", f"{_br_date(e['period']['start'])} a {_br_date(e['period']['end'])} - emitido em {e['issued_at']}"),
-        ("Horário contratual", f"{c['name']}: {c['periods']} ({c['weekdays'] or 'sem dias definidos'}); jornada diária de {_hm(c['daily_minutes'])}"),
+        ("Horário contratual", f"{c['name']}: {c['periods']} ({c['weekdays'] or 'sem dias definidos'}); "
+         + (f"jornada semanal de {_hm(c['week_minutes'])}" if c.get("week_minutes") else f"jornada diária de {_hm(c['daily_minutes'])}")),
     ]
     for label, value in header:
         pdf.set_font("Helvetica", "B", 8.5)

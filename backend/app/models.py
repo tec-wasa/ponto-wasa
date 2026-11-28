@@ -91,6 +91,9 @@ class Schedule(Base):
     # Padrão: a jornada se encerra à meia-noite (uma entrada em aberto vira "saída ausente" e o dia seguinte recomeça).
     # Ligado, o turno pode começar num dia e terminar no outro (turno da noite).
     crosses_midnight: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Horário próprio de alguns dias da semana ({"5": {"start_time", "daily_minutes", "break_start", "break_minutes"}});
+    # os dias de trabalho sem entrada aqui seguem os campos acima (services/workday.py).
+    day_plans: Mapped[dict | None] = mapped_column(JSON, default=None)
 
 
 class User(Base):

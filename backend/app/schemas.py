@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from .services.cpf import digits, is_valid_cpf
 
@@ -167,6 +167,14 @@ class CompanyPatch(BaseModel):
     overtime_rule: OvertimeRule | None = None
 
 
+class DayPlanIn(BaseModel):
+    """Horário próprio de um dia da semana (os outros dias de trabalho seguem o horário padrão da jornada)."""
+    start_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    daily_minutes: int = Field(ge=0, le=720)
+    break_start: str = Field("12:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    break_minutes: int = Field(0, ge=0, le=240)
+
+
 class ScheduleIn(BaseModel):
     name: str
     weekdays: list[int] = [0, 1, 2, 3, 4]
@@ -176,6 +184,7 @@ class ScheduleIn(BaseModel):
     start_time: str = Field("08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     break_start: str = Field("12:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     crosses_midnight: bool = False  # turno que começa num dia e termina no outro
+    day_plans: dict[int, DayPlanIn] | None = None  # 0 = segunda; só os dias com horário diferente do padrão
 
 
 class SchedulePatch(BaseModel):
@@ -189,6 +198,7 @@ class SchedulePatch(BaseModel):
     start_time: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     break_start: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     crosses_midnight: bool | None = None
+    day_plans: dict[int, DayPlanIn] | None = None  # {} apaga os horários próprios
 
 
 class ScheduleOut(ORM):
@@ -201,6 +211,14 @@ class ScheduleOut(ORM):
     start_time: str
     break_start: str
     crosses_midnight: bool = False
+    day_plans: dict[str, dict] | None = None
+    week_minutes: int = 0
+
+    @model_validator(mode="after")
+    def _week(self):
+        from .services import workday  # carga semanal: soma das cargas de cada dia de trabalho
+        self.week_minutes = workday.week_minutes(self)  # type: ignore[arg-type]
+        return self
 
 
 class PunchIn(BaseModel):

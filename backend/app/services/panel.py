@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from .. import permissions as perm
 from ..models import Absence, Adjustment, Company, Punch, Schedule, User
+from . import workday
 from .holidays import company_holidays
 from .mirror import schedule_rule
 from .punching import IN_KINDS, month_is_closed
@@ -52,7 +53,7 @@ def person_state(db: Session, company: Company, user: User, at: datetime, voided
 
     sched = db.get(Schedule, user.schedule_id) if user.schedule_id else None
     rule = schedule_rule(sched)
-    start_min = _hm(sched.start_time) if sched else 8 * 60
+    start_min = _hm(workday.plan_or_base(sched, day.weekday()).start_time) if sched else 8 * 60  # o horário de hoje
     holiday = company_holidays(db, company, day, day).get(day)
     working = day.weekday() in rule.weekdays and not holiday
 
@@ -152,7 +153,6 @@ def month_overview(db: Session, company: Company, actor: User, year: int, month:
     for u in users:
         days = month_days(db, u, company, year, month)
         sched = db.get(Schedule, u.schedule_id) if u.schedule_id else None
-        start_min = _hm(sched.start_time) if sched else None
         late_days = late_minutes = 0
         for d in days:
             kind = d.status if d.status in DAY_KINDS else ("ok" if d.status == "hoje" and d.punches else None)
@@ -160,6 +160,7 @@ def month_overview(db: Session, company: Company, actor: User, year: int, month:
                 slot = by_day.setdefault(d.date.isoformat(), {k: 0 for k in DAY_KINDS})
                 slot[kind] += 1
             first_in = next((p for p in d.punches if p.split(" ")[1] in IN_KINDS), None)
+            start_min = _hm(workday.plan_or_base(sched, d.date.weekday()).start_time) if sched else None
             if start_min is not None and first_in and d.expected > 0:
                 lateness = _hm(first_in.split(" ")[0]) - start_min
                 if lateness > PUNCH_TOLERANCE:

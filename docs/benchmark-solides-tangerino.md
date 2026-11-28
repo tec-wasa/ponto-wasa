@@ -54,7 +54,7 @@ No portal, a regra de cálculo é um cadastro à parte, com nome, que se vincula
 
 | Funcionalidade | Portal | Nosso app | Prioridade |
 |---|---|---|---|
-| Horário **por dia da semana** (quantidade de períodos por dia) | Sim | ❌ a jornada tem os mesmos horários em todos os dias marcados | P1 |
+| Horário **por dia da semana** (quantidade de períodos por dia) | Sim | ✅ implementado em 28/11/2026: horário próprio por dia da semana (início, carga e intervalo), com carga semanal e aviso acima de 44 h; vale para o espelho, o atraso no painel, a folha, o espelho detalhado e o AEJ (um horário contratual por dia diferente). Até dois períodos por dia | — |
 | **Escala cíclica** (12x36, 6x1, 5x2 alternado) | Sim | ❌ | P1 se houver plantão; senão P3 |
 | **Escala livre** (sem horário fixo) | Sim | 🟡 dá para simular com tolerância | P3 |
 | **Intervalo pré-assinalado** (Art. 74 §2º: a pessoa não bate o almoço) | Sim | ❌ | P2 |

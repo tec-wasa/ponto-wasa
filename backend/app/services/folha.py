@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Adjustment, Company, Schedule, User, utcnow
-from . import hourbank
+from . import hourbank, workday
 from .layout import latin1_safe
 from .mirror import justifications, month_days, schedule_rule, user_marks
 from .punching import KIND_LABEL
@@ -52,6 +52,13 @@ def schedule_periods(s: Schedule | None) -> list[str]:
     return [f"{start} às {_add(start, s.daily_minutes)}"]
 
 
+def plan_periods(p: workday.DayPlan) -> list[str]:
+    """Períodos de um dia ("08:00 às 12:00", "13:00 às 17:00")."""
+    if not p.daily_minutes:
+        return []
+    return [f"{workday.hhmm(a)} às {workday.hhmm(b)}" for a, b in p.periods()]
+
+
 def build_folha(db: Session, company: Company, user: User, year: int, month: int, now: datetime | None = None) -> dict:
     zone = ZoneInfo(company.timezone)
     now = now or utcnow()
@@ -85,7 +92,7 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
     faltas = 0
     for d in days:
         j = just.get(d.date)
-        contract = rule.daily_minutes if d.date.weekday() in rule.weekdays and not d.holiday else 0
+        contract = rule.daily(d.date.weekday()) if d.date.weekday() in rule.weekdays and not d.holiday else 0
         abono = 0
         if j and d.status not in ("anterior", "futuro"):
             abono = contract if j.minutes is None else min(j.minutes, contract)
@@ -139,7 +146,8 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
         "employer": {"name": company.name, "cnpj": company.cnpj, "address": company.workplace or "", "local": "Local Padrão"},
         "worker": {"name": user.name, "cpf": "".join(c for c in user.cpf if c.isdigit()), "code": user.employee_code or "",
                    "admitted_at": user.admitted_at, "job_title": user.job_title or ""},
-        "schedule": [(WEEKDAY_CAP[wd], schedule_periods(sched), hm(rule.daily_minutes)) for wd in sorted(rule.weekdays)] if sched else [],
+        "schedule": [(WEEKDAY_CAP[wd], plan_periods(p), hm(p.daily_minutes))
+                     for wd in workday.weekdays(sched) if (p := workday.plan(sched, wd))] if sched else [],
         "rows": rows, "totals": totals, "notes": notes, "bank": bank,
         "summary": {"extra50": extra50, "extra100": extra100, "extras": extra50 + extra100, "late": late,
                     "faltas": faltas, "faltas_min": faltas_min, "night": night, "ficta": ficta},

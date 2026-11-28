@@ -62,10 +62,18 @@ def expected_next_class(db: Session, user: User, now: datetime) -> str:
 KIND_LABEL = {"entrada": "Entrada", "inicio_intervalo": "Intervalo", "fim_intervalo": "Retorno do intervalo", "saida": "Saída"}
 
 
-def has_break(db: Session, user: User) -> bool:
-    """A jornada do colaborador tem intervalo? Sem jornada cadastrada, trata como sem intervalo (entrada e saída)."""
+def has_break(db: Session, user: User, at: datetime | None = None) -> bool:
+    """A jornada de hoje tem intervalo? (o horário pode variar por dia da semana; na folga vale o horário padrão).
+    Sem jornada cadastrada, trata como sem intervalo (entrada e saída)."""
+    from . import workday
+
     s = db.get(Schedule, user.schedule_id) if user.schedule_id else None
-    return bool(s and s.break_minutes > 0)
+    if not s:
+        return False
+    company = db.get(Company, user.company_id)
+    day = (at or utcnow()).replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(company.timezone)).date()
+    p = workday.plan_or_base(s, day.weekday())
+    return p.break_minutes > 0
 
 
 def next_kind(db: Session, user: User, now: datetime) -> str:
@@ -84,7 +92,7 @@ def next_kind(db: Session, user: User, now: datetime) -> str:
         return "fim_intervalo"
     if last.kind == "fim_intervalo":
         return "saida"
-    return "inicio_intervalo" if has_break(db, user) else "saida"  # última = entrada
+    return "inicio_intervalo" if has_break(db, user, now) else "saida"  # última = entrada
 
 
 def day_closed(db: Session, user: User, company: Company, at: datetime) -> bool:

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Adjustment, Company, Schedule, User, utcnow
-from . import arp, hourbank
+from . import arp, hourbank, workday
 from .afd import ExportError, resolve_identity, utc_bounds
 from .arp import digits_only, fmt_dh
 from .layout import encode, field
@@ -28,17 +28,31 @@ def _to_min(hhmm: str) -> int:
     return int(h) * 60 + int(m)
 
 
+def _plan_hours(code: str, p: workday.DayPlan) -> list[str]:
+    periods = p.periods()
+    pairs = [_hhmm(x) for a, b in periods for x in (a, b)] + ["", ""] * (2 - len(periods))
+    return [code, str(p.daily_minutes), *pairs]
+
+
 def contract_hours(s: Schedule) -> list[str]:
-    """Horário contratual (registro 04): pares entrada/saída derivados de início, intervalo e carga."""
-    start = _to_min(s.start_time)
-    if s.break_minutes > 0:
-        b_start = _to_min(s.break_start)
-        first = b_start - start
-        e2 = b_start + s.break_minutes
-        pairs = [_hhmm(start), _hhmm(b_start), _hhmm(e2), _hhmm(e2 + max(s.daily_minutes - first, 0))]
-    else:
-        pairs = [_hhmm(start), _hhmm(start + s.daily_minutes), "", ""]
-    return [f"H{s.id}", str(s.daily_minutes), *pairs]
+    """Horário contratual padrão da jornada (registro 04): pares entrada/saída derivados de início, intervalo e carga."""
+    return _plan_hours(f"H{s.id}", workday.base_plan(s))
+
+
+def contract_code(s: Schedule, weekday: int) -> str:
+    """Código do horário contratual do dia: o padrão (H<id>) ou o horário próprio do dia da semana (H<id>D<dia>)."""
+    p = workday.plan(s, weekday)
+    return f"H{s.id}D{weekday}" if p and p != workday.base_plan(s) else f"H{s.id}"
+
+
+def contract_entries(s: Schedule) -> list[list[str]]:
+    """Registros 04 da jornada: o horário padrão e um para cada dia da semana com horário próprio."""
+    rows = [contract_hours(s)]
+    for wd in workday.weekdays(s):
+        code = contract_code(s, wd)
+        if code != f"H{s.id}":
+            rows.append(_plan_hours(code, workday.plan(s, wd)))
+    return rows
 
 
 def build_aej(db: Session, company: Company, start: date, end: date, now: datetime | None = None) -> tuple[str, bytes]:
@@ -85,7 +99,8 @@ def build_aej(db: Session, company: Company, start: date, end: date, now: dateti
         if u.schedule_id and (punches or inclusions):
             schedules[u.schedule_id] = db.get(Schedule, u.schedule_id)
     for s in schedules.values():
-        add("04", *contract_hours(s))
+        for row in contract_entries(s):
+            add("04", *row)
 
     for idx, (u, punches, inclusions, voided, reasons) in enumerate(people, start=1):
         marks = [(p.occurred_at, p.kind, "O", p.tz_offset_min, p.id in voided, reasons.get(p.id, "")) for p in punches]
@@ -100,8 +115,8 @@ def build_aej(db: Session, company: Company, start: date, end: date, now: dateti
             if is_void:
                 add("05", str(idx), stamp, rep_id, "D", "000", source, "", field(reason, 150))
                 continue
+            day = (when + timedelta(minutes=offset)).date()
             if kind in IN_KINDS:
-                day = (when + timedelta(minutes=offset)).date()
                 per_day[day] = per_day.get(day, 0) + 1
                 current_seq, open_pair = per_day[day], True
                 tp = "E"
@@ -110,7 +125,8 @@ def build_aej(db: Session, company: Company, start: date, end: date, now: dateti
                 if not open_pair:  # saída sem entrada: mantém a última sequência conhecida
                     current_seq = max(current_seq, 1)
                 open_pair = False
-            code = f"H{u.schedule_id}" if tp == "E" and current_seq == 1 else ""
+            sched = schedules.get(u.schedule_id)
+            code = (contract_code(sched, day.weekday()) if sched else f"H{u.schedule_id}") if tp == "E" and current_seq == 1 else ""
             motive = field(reason, 150) if source == "I" else ""
             add("05", str(idx), stamp, rep_id, tp, f"{current_seq:03d}", source, code, motive)
 

@@ -44,6 +44,11 @@ class ScheduleRule:
     daily_minutes: int = 480
     tolerance_minutes: int = 10
     crosses_midnight: bool = False  # padrão: o turno se encerra à meia-noite
+    # carga de cada dia da semana quando a jornada tem horário próprio por dia (services/workday.py); vazio = daily_minutes
+    daily_by_weekday: dict[int, int] = field(default_factory=dict)
+
+    def daily(self, weekday: int) -> int:
+        return self.daily_by_weekday.get(weekday, self.daily_minutes)
 
 
 @dataclass
@@ -126,7 +131,7 @@ def compute_month(
     for d, res in days.items():
         res.holiday = (holidays or {}).get(d)
         working = d.weekday() in rule.weekdays and not res.holiday
-        res.expected = rule.daily_minutes if working else 0
+        res.expected = rule.daily(d.weekday()) if working else 0
         day_pairs = pairs.get(d, [])
         just = (justified or {}).get(d)
         if just and working:

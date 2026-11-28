@@ -40,7 +40,7 @@ from ..schemas import (
     UserPatch,
 )
 from ..security import hash_password
-from ..services import arp, audit, csv_import, passwords
+from ..services import arp, audit, csv_import, passwords, workday
 from ..services import kiosk as kiosk_svc
 
 router = APIRouter(tags=["cadastros"])
@@ -296,13 +296,20 @@ def create_schedule(
 ):
     if any(d < 0 or d > 6 for d in body.weekdays):
         raise HTTPException(422, "Dias da semana devem estar entre 0 (segunda) e 6 (domingo)")
-    if body.break_minutes > 0 and not body.crosses_midnight and body.break_start <= body.start_time:
-        raise HTTPException(422, "O início do intervalo deve ser posterior ao início da jornada")
+    base = {k: getattr(body, k) for k in workday.FIELDS}
+    err = workday.validate(base, body.crosses_midnight)
+    if err:
+        raise HTTPException(422, err)
+    wds = sorted(set(body.weekdays))
+    try:
+        plans = workday.clean_day_plans({k: v.model_dump() for k, v in (body.day_plans or {}).items()}, base, wds, body.crosses_midnight)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
     sched = Schedule(
         company_id=actor.company_id, name=body.name, start_time=body.start_time, break_start=body.break_start,
-        weekdays=",".join(str(d) for d in sorted(set(body.weekdays))),
+        weekdays=",".join(str(d) for d in wds),
         daily_minutes=body.daily_minutes, break_minutes=body.break_minutes,
-        tolerance_minutes=body.tolerance_minutes, crosses_midnight=body.crosses_midnight,
+        tolerance_minutes=body.tolerance_minutes, crosses_midnight=body.crosses_midnight, day_plans=plans,
     )
     db.add(sched)
     db.flush()
@@ -344,13 +351,22 @@ def patch_schedule(
         if not data["weekdays"] or any(d < 0 or d > 6 for d in data["weekdays"]):
             raise HTTPException(422, "Dias da semana devem estar entre 0 (segunda) e 6 (domingo), com ao menos um dia")
         data["weekdays"] = ",".join(str(d) for d in sorted(set(data["weekdays"])))
+    final = {c: data.get(c, getattr(sched, c)) for c in (*workday.FIELDS, "crosses_midnight", "weekdays")}
+    base = {k: final[k] for k in workday.FIELDS}
+    err = workday.validate(base, final["crosses_midnight"])
+    if err:
+        raise HTTPException(422, err)
+    # horários próprios: os enviados, ou os que já existiam, conferidos de novo com o padrão e os dias finais
+    raw = data["day_plans"] if "day_plans" in data else sched.day_plans
+    try:
+        data["day_plans"] = workday.clean_day_plans(
+            {str(k): v for k, v in (raw or {}).items()}, base, [int(x) for x in final["weekdays"].split(",") if x], final["crosses_midnight"])
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
     before = {k: getattr(sched, k) for k in data}
     changes = {k: v for k, v in data.items() if before[k] != v}
     if not changes:
         return sched
-    final = {c: changes.get(c, getattr(sched, c)) for c in ("break_minutes", "break_start", "start_time", "crosses_midnight")}
-    if final["break_minutes"] > 0 and not final["crosses_midnight"] and final["break_start"] <= final["start_time"]:
-        raise HTTPException(422, "O início do intervalo deve ser posterior ao início da jornada (exceto em turno que vira a meia-noite)")
     if set(changes) - {"name"}:
         month = _closed_month_with_punches(
             db, sched.company_id, list(db.execute(select(User.id).where(User.schedule_id == sched.id)).scalars()))

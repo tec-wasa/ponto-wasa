@@ -153,7 +153,12 @@ export interface Schedule {
   start_time: string;
   break_start: string;
   crosses_midnight?: boolean;
+  /** Horário próprio de alguns dias da semana ("0" = segunda); os outros dias de trabalho seguem o padrão acima. */
+  day_plans?: Record<string, DayPlan> | null;
+  week_minutes?: number;
 }
+
+export interface DayPlan { start_time: string; daily_minutes: number; break_start: string; break_minutes: number }
 
 export interface AuditRow {
   id: number;

@@ -6,6 +6,7 @@ import Kiosks from "./Kiosks";
 import People from "./People";
 import Settings from "./Settings";
 import { currentMonth, fmtDateTime, fmtMinutes, shiftMonth, todayLocal } from "../util";
+import { dayPlansPayload, formRows, formWeekMinutes, hasOwnPlans, weekGroups, weekMinutes, type PlanForm } from "../scheduleDays";
 
 const DAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const ACTION_LABEL: Record<string, string> = {
@@ -95,6 +96,44 @@ function BreakHint({ hours, brk }: { hours: string; brk: string }) {
   );
 }
 
+/** Horário próprio por dia da semana: desligado, todos os dias de trabalho seguem o horário padrão acima. */
+function DayPlansEditor({ days, base, rows, onRows }: {
+  days: number[]; base: PlanForm; rows: Record<number, PlanForm> | null; onRows: (r: Record<number, PlanForm> | null) => void;
+}) {
+  const sorted = [...days].sort((a, b) => a - b);
+  const set = (wd: number, k: keyof PlanForm, v: string) => onRows({ ...rows, [wd]: { ...(rows?.[wd] ?? base), [k]: v } });
+  const week = formWeekMinutes(sorted, base, rows);
+  return (
+    <>
+      <label className="check">
+        <input type="checkbox" checked={!!rows} onChange={(e) => onRows(e.target.checked ? formRows(sorted, base, null) : null)} />
+        <span>
+          Horário diferente em alguns dias
+          <span className="muted small" style={{ display: "block", fontWeight: 400 }}>Ex.: sexta mais curta ou sábado só de manhã. Os outros dias seguem o horário acima.</span>
+        </span>
+      </label>
+      {rows && sorted.map((wd) => {
+        const r = rows[wd] ?? base;
+        return (
+          <fieldset key={wd} style={{ border: 0, padding: 0, margin: "0 0 4px" }}>
+            <legend style={{ fontWeight: 600, fontSize: ".92rem", marginBottom: 4 }}>{DAYS[wd]}</legend>
+            <div className="grid2 keep">
+              <label>Primeira entrada<input type="time" required value={r.start} onChange={(e) => set(wd, "start", e.target.value)} /></label>
+              <label>Carga (h)<input type="number" min="0" max="12" step="0.25" required value={r.hours} onChange={(e) => set(wd, "hours", e.target.value)} /></label>
+              <label>Intervalo (min)<input type="number" min="0" max="240" value={r.brk} onChange={(e) => set(wd, "brk", e.target.value)} /></label>
+              {Number(r.brk) > 0 && <label>Início do intervalo<input type="time" required value={r.brkStart} onChange={(e) => set(wd, "brkStart", e.target.value)} /></label>}
+            </div>
+          </fieldset>
+        );
+      })}
+      <p className={week > 44 * 60 ? "alert info small" : "muted small"} style={{ margin: "0 0 12px" }}>
+        Carga semanal: <b>{fmtMinutes(week)}</b>
+        {week > 44 * 60 && " (acima de 44 h por semana, Constituição art. 7º, XIII). Confira o acordo ou a convenção antes de salvar."}
+      </p>
+    </>
+  );
+}
+
 function Schedules({ readOnly }: { readOnly: boolean }) {
   const [list, setList] = useState<Schedule[]>([]);
   const [name, setName] = useState("");
@@ -105,8 +144,11 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
   const [start, setStart] = useState("08:00");
   const [brkStart, setBrkStart] = useState("12:00");
   const [crosses, setCrosses] = useState(false);
+  const [plans, setPlans] = useState<Record<number, PlanForm> | null>(null);
   const [change, setChange] = useState<{ id: number; value: boolean } | null>(null); // confirmação na própria tela
-  const [editing, setEditing] = useState<{ id: number; name: string; days: number[]; hours: string; brk: string; tol: string; start: string; brkStart: string } | null>(null);
+  const [editing, setEditing] = useState<{
+    id: number; name: string; days: number[]; hours: string; brk: string; tol: string; start: string; brkStart: string; plans: Record<number, PlanForm> | null;
+  } | null>(null);
   const [removing, setRemoving] = useState<number | null>(null);
   const n = useNotice();
 
@@ -135,6 +177,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
         body: {
           name: editing.name, weekdays: editing.days, daily_minutes: Math.round(Number(editing.hours) * 60), break_minutes: Number(editing.brk),
           tolerance_minutes: Number(editing.tol), start_time: editing.start, break_start: editing.brkStart,
+          day_plans: dayPlansPayload(editing.days, { start: editing.start, hours: editing.hours, brk: editing.brk, brkStart: editing.brkStart }, editing.plans),
         },
       });
       n.ok("Jornada atualizada.");
@@ -165,9 +208,11 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
         body: {
           name, weekdays: days, daily_minutes: Math.round(Number(hours) * 60), break_minutes: Number(brk),
           tolerance_minutes: Number(tol), start_time: start, break_start: brkStart, crosses_midnight: crosses,
+          day_plans: dayPlansPayload(days, { start, hours, brk, brkStart }, plans),
         },
       });
       setName("");
+      setPlans(null);
       n.ok("Jornada criada.");
       await load();
     } catch (err) {
@@ -188,10 +233,20 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
             ))}
             {s.crosses_midnight && <span className="pill warn-pill">Vira a meia-noite</span>}
           </div>
-          <p className="muted small" style={{ margin: 0 }}>
-            Entrada {s.start_time} · carga {fmtMinutes(s.daily_minutes)} ·{" "}
-            {s.break_minutes > 0 ? `intervalo de ${s.break_minutes} min às ${s.break_start}` : "sem intervalo"} · tolerância {s.tolerance_minutes} min
-          </p>
+          {hasOwnPlans(s) ? (
+            <>
+              {weekGroups(s).map((g) => (
+                <p key={g.days} className="small" style={{ margin: "0 0 2px" }}><b>{g.days}</b>: {g.text} ({fmtMinutes(g.minutes)})</p>
+              ))}
+              <p className="muted small" style={{ margin: 0 }}>Semana de {fmtMinutes(weekMinutes(s))} · tolerância {s.tolerance_minutes} min</p>
+            </>
+          ) : (
+            <p className="muted small" style={{ margin: 0 }}>
+              Entrada {s.start_time} · carga {fmtMinutes(s.daily_minutes)} ·{" "}
+              {s.break_minutes > 0 ? `intervalo de ${s.break_minutes} min às ${s.break_start}` : "sem intervalo"} · tolerância {s.tolerance_minutes} min
+              {" "}· semana de {fmtMinutes(weekMinutes(s))}
+            </p>
+          )}
           {!readOnly && (
             <label className="check" style={{ marginTop: 12 }}>
               <input type="checkbox" checked={!!s.crosses_midnight} onChange={(e) => setChange({ id: s.id, value: e.target.checked })} />
@@ -200,8 +255,12 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
           )}
           {!readOnly && (
             <div className="row" style={{ marginTop: 12 }}>
-              <button onClick={() => setEditing({ id: s.id, name: s.name, days: s.weekdays.split(",").filter(Boolean).map(Number), hours: String(s.daily_minutes / 60),
-                brk: String(s.break_minutes), tol: String(s.tolerance_minutes), start: s.start_time, brkStart: s.break_start })}>Editar jornada</button>
+              <button onClick={() => {
+                const days = s.weekdays.split(",").filter(Boolean).map(Number);
+                const base = { start: s.start_time, hours: String(s.daily_minutes / 60), brk: String(s.break_minutes), brkStart: s.break_start };
+                setEditing({ id: s.id, name: s.name, days, ...base, tol: String(s.tolerance_minutes),
+                  plans: hasOwnPlans(s) ? formRows(days, base, s.day_plans) : null });
+              }}>Editar jornada</button>
               <button className="danger" onClick={() => setRemoving(s.id)}>Excluir</button>
             </div>
           )}
@@ -229,6 +288,8 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
                 {Number(editing.brk) > 0 && <label>Início do intervalo<input type="time" required value={editing.brkStart} onChange={(e) => setEditing({ ...editing, brkStart: e.target.value })} /></label>}
               </div>
               <BreakHint hours={editing.hours} brk={editing.brk} />
+              <DayPlansEditor days={editing.days} base={{ start: editing.start, hours: editing.hours, brk: editing.brk, brkStart: editing.brkStart }}
+                rows={editing.plans} onRows={(p) => setEditing({ ...editing, plans: p })} />
               <p className="muted small">Só o nome muda sem efeito no cálculo. As demais mudanças valem para o Espelho de dias ainda abertos e são recusadas se um mês fechado tiver marcações de pessoas desta jornada. Tudo fica na auditoria.</p>
               <div className="row"><button className="primary">Salvar</button><button type="button" onClick={() => setEditing(null)}>Cancelar</button></div>
             </form>
@@ -258,7 +319,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
               {SCHEDULE_PRESETS.map((p) => (
                 <button type="button" key={p.label} className="fchip" onClick={() => {
                   if (!name.trim()) setName(p.name);
-                  setHours(p.hours); setBrk(p.brk); setStart(p.start); setBrkStart(p.brkStart); setDays([0, 1, 2, 3, 4]); setCrosses(false);
+                  setHours(p.hours); setBrk(p.brk); setStart(p.start); setBrkStart(p.brkStart); setDays([0, 1, 2, 3, 4]); setCrosses(false); setPlans(null);
                 }}>{p.label}</button>
               ))}
             </div>
@@ -278,6 +339,7 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
               {Number(brk) > 0 && <label>Início do intervalo<input type="time" required value={brkStart} onChange={(e) => setBrkStart(e.target.value)} /></label>}
             </div>
             <BreakHint hours={hours} brk={brk} />
+            <DayPlansEditor days={days} base={{ start, hours, brk, brkStart }} rows={plans} onRows={setPlans} />
             <label className="check">
               <input type="checkbox" checked={crosses} onChange={(e) => setCrosses(e.target.checked)} />
               <span>

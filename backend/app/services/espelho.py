@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Adjustment, Company, Schedule, User, utcnow
+from . import workday
 from .aej import contract_hours
 from .mirror import month_days, user_marks
 from .punching import IN_KINDS
@@ -31,9 +32,12 @@ def _hh_mm(hhmm4: str) -> str:
 def contract_text(s: Schedule | None) -> dict:
     if not s:
         return {"name": "Não cadastrado", "days": [], "text": "Sem horário contratual cadastrado", "daily_minutes": 0}
+    days = workday.weekdays(s)
+    if not workday.is_uniform(s):  # horário próprio em alguns dias: descreve dia a dia, com a carga semanal
+        return {"name": s.name, "days": days, "text": workday.describe(s), "daily_minutes": 0,
+                "week_minutes": workday.week_minutes(s), "weekdays": workday.days_label(days)}
     _, dur, e1, s1, e2, s2 = contract_hours(s)
     periods = [f"{_hh_mm(e1)}-{_hh_mm(s1)}"] + ([f"{_hh_mm(e2)}-{_hh_mm(s2)}"] if e2 else [])
-    days = [int(x) for x in s.weekdays.split(",") if x]
     return {"name": s.name, "days": days, "text": " e ".join(periods), "daily_minutes": int(dur),
             "weekdays": ", ".join(WEEKDAYS[d] for d in days)}
 
@@ -122,7 +126,7 @@ def build_espelho(db: Session, company: Company, user: User, year: int, month: i
         "issued_at": local(now).strftime("%d/%m/%Y %H:%M"),
         "period": {"start": date(year, month, 1).isoformat(), "end": date(year, month, last).isoformat()},
         "contract": {"name": contract["name"], "weekdays": contract.get("weekdays", ""), "periods": contract["text"],
-                     "daily_minutes": contract["daily_minutes"]},
+                     "daily_minutes": contract["daily_minutes"], "week_minutes": contract.get("week_minutes")},
         "rows": rows,
         "totals": {"worked": sum(r["worked"] for r in rows), "night": sum(r["night"] for r in rows),
                    "reduced": sum(r["reduced"] for r in rows), "balance": sum(r["balance"] for r in rows),
