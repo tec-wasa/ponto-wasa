@@ -168,7 +168,7 @@ valer depois de aprovada.
 
 | Funcionalidade | Portal | Nosso app | Prioridade |
 |---|---|---|---|
-| Visão geral: contadores de **pendências do período** (pontos, ajustes, atestados, inconsistências) + horas excedentes, **sem presença**, **férias**, **pontos em aberto**, **top 5 pendências por gestor** | Sim | ✅ painel do mês e "quem está trabalhando"; 🟡 sem os contadores de pendência | P2 |
+| Visão geral: contadores de **pendências do período** (pontos, ajustes, atestados, inconsistências) + horas excedentes, **sem presença**, **férias**, **pontos em aberto**, **top 5 pendências por gestor** | Sim | ✅ painel do mês e "quem está trabalhando"; contadores "Para fechar" implementados em 28/11/2026 (ajustes e ausências do mês que impedem o fechamento, dias sem saída, inconsistências abertas e folhas sem assinatura, com atalho para cada tela). 🟡 sem o top 5 por gestor | P3 |
 | **Relatório sintético** (banco, HE, horas totais, sobreaviso) por filtro, em PDF ou Excel | Sim | ✅ fechamento mensal | — |
 | **Faltas / atrasos / absenteísmo** (detalhado, sintético e **índice de absenteísmo**) | Sim | 🟡 faltas no fechamento; sem índice | P2 |
 | Ponto com endereço · Colaboradores com foto · Horas por local · Motivos de ajuste · Coleta de originais | Sim | 🟡 temos "Batidas por origem" e divergências | P3 |

@@ -301,6 +301,12 @@ export interface MonthOverview {
   people_count: number;
   totals: { worked: number; expected: number; balance: number; extra: number; debit: number; absences: number; incomplete: number; justified: number; late_days: number };
   pending: { adjustments: number; absences: number };
+  /** O que falta para fechar o mês (só deste mês e do escopo). `blocking` impede o fechamento. */
+  closing?: {
+    blocking: { adjustments: number; absences: number };
+    attention: { incomplete: number; inconsistencies: number };
+    signatures: { requested: number; pending: number; disagreed: number; signed: number };
+  };
   bank: { people: number; balance: number; alerts: number };
   days: { date: string; ok: number; incompleto: number; falta: number; justificada: number }[];
   people: MonthPerson[];

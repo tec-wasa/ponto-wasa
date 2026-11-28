@@ -54,6 +54,8 @@ export default function MonthPanel() {
 
       {ready && t && (
         <>
+          {ready.closing && <ClosingChecklist data={ready} current={month === now} />}
+
           <div className="kpis">
             <Kpi label="Horas trabalhadas" value={fmtMinutes(t.worked)} sub={`de ${fmtMinutes(t.expected)} previstas até hoje`} />
             <Kpi label="Horas extras" value={signed(t.extra)} sub={t.debit ? `débitos ${fmtMinutes(t.debit)}` : "sem débitos"} />
@@ -82,6 +84,58 @@ export default function MonthPanel() {
           )}
         </>
       )}
+    </section>
+  );
+}
+
+/** O que falta para fechar o mês: o que impede o fechamento e o que pede atenção antes de fechar ou pagar. */
+export function ClosingChecklist({ data, current }: { data: MonthOverview; current: boolean }) {
+  const { can } = useAuth();
+  const c = data.closing!;
+  const m = data.month;
+  const blocking = c.blocking.adjustments + c.blocking.absences;
+  const sig = c.signatures;
+  const items: { label: string; n: number; to?: string; blocks?: boolean }[] = data.closed ? [] : [
+    { label: "Ajustes de ponto aguardando decisão", n: c.blocking.adjustments, to: can("approvals") ? "/gestao/aprovacoes" : undefined, blocks: true },
+    { label: "Ausências aguardando decisão", n: c.blocking.absences, to: can("approvals") ? "/gestao/aprovacoes" : undefined, blocks: true },
+    { label: "Dias com a saída não registrada", n: c.attention.incomplete, to: can("approvals") ? `/gestao/tratamento?mes=${m}` : undefined },
+    { label: "Inconsistências abertas", n: c.attention.inconsistencies, to: `/gestao/inconsistencias?mes=${m}` },
+  ];
+  if (sig.requested > 0) {
+    items.push({ label: "Folhas de ponto sem assinatura", n: sig.pending + sig.disagreed, to: "/gestao/assinaturas" });
+  }
+  const open = items.filter((i) => i.n > 0);
+  return (
+    <section className="card" aria-labelledby="h-fechar" style={{ marginBottom: 14 }}>
+      <h3 id="h-fechar" className="section-title" style={{ marginTop: 0 }}>
+        {data.closed ? `${fmtMonth(m)} está fechado` : `Para fechar ${fmtMonth(m).toLowerCase()}`}
+      </h3>
+      {open.length > 0 && (
+        <ul className="plain">
+          {open.map((i) => {
+            const body = (
+              <>
+                <span>{i.label}{i.blocks && <span className="muted small"> · impede o fechamento</span>}</span>
+                <b className={i.blocks ? "neg" : "warn"}>{i.n}</b>
+              </>
+            );
+            const style = { display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", width: "100%" } as const;
+            return <li key={i.label}>{i.to ? <Link to={i.to} style={{ ...style, color: "inherit", textDecoration: "none" }}>{body}</Link> : <div style={style}>{body}</div>}</li>;
+          })}
+        </ul>
+      )}
+      <p className="muted small" style={{ margin: open.length ? "8px 0 0" : 0 }}>
+        {data.closed
+          ? sig.requested > 0 && sig.pending + sig.disagreed === 0 ? "Todas as folhas pedidas foram assinadas." : "Nada mais a tratar neste mês."
+          : current
+            ? "O mês ainda não terminou: só dá para fechar depois do último dia."
+            : blocking > 0
+              ? "Decida os pedidos marcados para poder fechar o mês."
+              : open.length > 0
+                ? "Nada impede o fechamento, mas confira os itens acima antes de fechar e enviar à folha."
+                : "Tudo certo: o mês pode ser fechado."}
+        {!data.closed && !current && blocking === 0 && can("closing.manage") && <> <Link to="/gestao/empresa">Fechar em Empresa › Fechamento</Link>.</>}
+      </p>
     </section>
   );
 }

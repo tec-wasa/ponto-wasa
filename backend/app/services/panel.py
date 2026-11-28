@@ -138,6 +138,48 @@ def pending_adjustments(db: Session, users: list[User]) -> int:
 DAY_KINDS = ("ok", "incompleto", "falta", "justificada")
 
 
+def closing_checklist(db: Session, company: Company, users: list[User], year: int, month: int, incomplete: int) -> dict:
+    """O que ainda impede (ou atrasa) o fechamento do mês, só do mês e de quem a pessoa acompanha.
+
+    Ajustes e ausências pendentes do mês bloqueiam o fechamento (as mesmas regras de POST /closings); dias sem a saída,
+    inconsistências abertas e folhas sem assinatura não bloqueiam, mas pedem atenção antes de fechar ou de pagar.
+    """
+    import calendar
+    from datetime import date
+
+    from ..models import MirrorSignature
+    from . import absences as absences_svc
+    from . import inconsistencies
+    from .hourbank import today_local
+    from .punching import month_of
+
+    key = f"{year:04d}-{month:02d}"
+    ids = [u.id for u in users]
+    first, last = date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+    today = today_local(company)
+    adjustments = absences = open_findings = 0
+    if ids:
+        for a in db.execute(select(Adjustment).where(Adjustment.status == "pending", Adjustment.user_id.in_(ids))).scalars():
+            when = a.requested_at if a.kind == "incluir" else db.get(Punch, a.target_punch_id).occurred_at
+            adjustments += month_of(company, when) == key
+        for a in db.execute(select(Absence).where(Absence.status == "pending", Absence.user_id.in_(ids))).scalars():
+            absences += key in absences_svc.months_of(a.start_date, a.end_date)
+        if first <= today:
+            end = min(last, today)
+            resolved = inconsistencies.resolutions(db, ids, first, end)
+            for u in users:
+                for f in inconsistencies.user_findings(db, company, u, first, end, today):
+                    open_findings += (u.id, f.day, f.kind) not in resolved
+    sigs = list(db.execute(select(MirrorSignature.status).where(
+        MirrorSignature.user_id.in_(ids), MirrorSignature.month == key, MirrorSignature.status != "cancelled")).scalars()) if ids else []
+    return {
+        "blocking": {"adjustments": adjustments, "absences": absences},
+        "attention": {"incomplete": incomplete, "inconsistencies": open_findings},
+        "signatures": {"requested": len(sigs), "pending": sigs.count("pending"), "disagreed": sigs.count("disagreed"),
+                       "signed": sigs.count("signed")},
+    }
+
+
 def month_overview(db: Session, company: Company, actor: User, year: int, month: int) -> dict:
     """Indicadores do mês de quem a pessoa acompanha: totais, situação dia a dia e por pessoa.
 
@@ -192,6 +234,7 @@ def month_overview(db: Session, company: Company, actor: User, year: int, month:
         "people_count": len(people),
         "totals": totals,
         "pending": {"adjustments": pending_adjustments(db, users), "absences": pending_abs},
+        "closing": closing_checklist(db, company, users, year, month, totals["incomplete"]),
         "bank": {"people": len(with_bank), "balance": sum(p["bank_balance"] for p in with_bank),
                  "alerts": sum(1 for p in with_bank if p["bank_alerts"])},
         "days": [{"date": k, **v} for k, v in sorted(by_day.items())],

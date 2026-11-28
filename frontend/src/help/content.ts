@@ -510,7 +510,7 @@ export const TOPICS: Topic[] = [
     who: "Gestor, RH e Administração",
     need: ["team.view"],
     where: { path: "/gestao", label: "Painel" },
-    summary: "Os números do mês, a situação de cada dia, o ranking por pessoa e a situação de agora.",
+    summary: "Os números do mês, o que falta para fechá-lo, a situação de cada dia, o ranking por pessoa e a situação de agora.",
     blocks: [
       { text: "O gestor vê a própria equipe; o RH e a Administração veem a empresa toda. Quem não registra ponto não entra nos números." },
       {
@@ -519,6 +519,14 @@ export const TOPICS: Topic[] = [
           "Use **‹ ›** para trocar o mês. A etiqueta **Fechado** indica mês já fechado.",
           "**Horas trabalhadas** (e previstas até hoje), **Horas extras** (e débitos), **Faltas**, **Atrasos** (dias com entrada depois da tolerância de 5 minutos), **A tratar** (dias com saída não registrada), **Aprovações** pendentes e **Banco de horas**.",
           "Os quadros em vermelho pedem ação. Toque em **Faltas** ou **A tratar** para ir ao Tratamento, e em **Aprovações** para decidir os pedidos.",
+        ],
+      },
+      {
+        h: "Para fechar o mês",
+        list: [
+          "O quadro **Para fechar** lista o que falta no mês escolhido, só desse mês e de quem você acompanha: ajustes e ausências aguardando decisão, dias com a saída não registrada, inconsistências abertas e, se foram pedidas, folhas sem assinatura.",
+          "Ajustes e ausências pendentes **impedem o fechamento**. Os outros itens não impedem, mas convém tratar antes de fechar e enviar à folha.",
+          "Toque num item para ir direto à tela onde ele se resolve. Quando nada impede, o RH e a Administração veem o atalho para **Empresa › Fechamento**.",
         ],
       },
       {
