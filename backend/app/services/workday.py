@@ -6,6 +6,7 @@ Os dias de trabalho são os de `Schedule.weekdays`; os outros são folga. Tudo q
 do espelho, atraso no painel, folha de ponto, espelho detalhado, AEJ e a sequência das batidas) passa por aqui.
 """
 from dataclasses import asdict, dataclass
+from datetime import date
 
 from ..models import Schedule
 
@@ -76,6 +77,8 @@ def daily_by_weekday(s: Schedule | None) -> dict[int, int]:
 
 
 def week_minutes(s: Schedule | None) -> int:
+    if cycle_of(s):
+        return cycle_week_minutes(s)
     return sum(daily_by_weekday(s).values())
 
 
@@ -139,6 +142,49 @@ def clean_day_plans(day_plans: dict | None, base: dict, wds: list[int], crosses_
             raise ValueError(f"{WEEKDAY_SHORT[wd]}: {err}")
         out[str(wd)] = p
     return out or None
+
+
+# --- Escala cíclica -------------------------------------------------------------------------------------------------
+def cycle_of(s: Schedule | None) -> tuple[int, int, date] | None:
+    c = getattr(s, "cycle", None) if s else None
+    if not c:
+        return None
+    return int(c["work"]), int(c["off"]), date.fromisoformat(c["start"])
+
+
+def cycle_label(s: Schedule | None) -> str | None:
+    """'12x36' para plantão de 12 h em dias alternados; senão 'NxM' (dias de trabalho x dias de folga)."""
+    c = cycle_of(s)
+    if not c:
+        return None
+    work, off, _ = c
+    if work == 1 and off == 1 and s.daily_minutes + s.break_minutes == 12 * 60:
+        return "12x36"
+    return f"{work}x{off}"
+
+
+def holidays_worked(s: Schedule | None) -> bool:
+    return bool(cycle_of(s) and s.cycle.get("holidays_worked"))
+
+
+def cycle_text(s: Schedule) -> str:
+    """'escala 12x36: um dia de trabalho e um de folga, a partir de 02/11/2026'."""
+    work, off, start = cycle_of(s)
+
+    def n(k: int, what: str) -> str:
+        return f"{'um' if k == 1 else k} dia{'s' if k > 1 else ''} de {what}"
+    return f"escala {cycle_label(s)}: {n(work, 'trabalho')} e {n(off, 'folga')}, a partir de {start:%d/%m/%Y}"
+
+
+def describe_cycle(s: Schedule) -> str:
+    """'07:00-19:00 (escala 12x36: um dia de trabalho e um de folga, a partir de 02/11/2026)'."""
+    return f"{base_plan(s).text()} ({cycle_text(s)})"
+
+
+def cycle_week_minutes(s: Schedule) -> int:
+    """Média semanal da escala: carga x dias de trabalho em 7 dias do ciclo."""
+    work, off, _ = cycle_of(s)
+    return round(s.daily_minutes * work * 7 / (work + off))
 
 
 def as_dict(p: DayPlan) -> dict:

@@ -6,7 +6,9 @@ import Kiosks from "./Kiosks";
 import People from "./People";
 import Settings from "./Settings";
 import { currentMonth, fmtDateTime, fmtMinutes, shiftMonth, todayLocal } from "../util";
-import { dayPlansPayload, formRows, formWeekMinutes, hasOwnPlans, weekGroups, weekMinutes, type PlanForm } from "../scheduleDays";
+import {
+  cyclePayload, cycleText, dayPlansPayload, formRows, formWeekMinutes, hasOwnPlans, weekGroups, weekMinutes, type CycleForm, type PlanForm,
+} from "../scheduleDays";
 
 const DAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const ACTION_LABEL: Record<string, string> = {
@@ -77,15 +79,62 @@ export function Empresa() {
 
 // --- Jornadas -----------------------------------------------------------------
 /** Modelos prontos para o formulário de criar jornada. */
-const SCHEDULE_PRESETS = [
+const SCHEDULE_PRESETS: { label: string; name: string; hours: string; brk: string; start: string; brkStart: string; cycle?: boolean; crosses?: boolean }[] = [
   { label: "Integral 8 h", name: "Integral 8h", hours: "8", brk: "60", start: "08:00", brkStart: "12:00" },
   { label: "6 h (15 min de intervalo)", name: "6 horas", hours: "6", brk: "15", start: "08:00", brkStart: "11:00" },
   { label: "Meio período 4 h, sem intervalo", name: "Meio período 4h (estágio)", hours: "4", brk: "0", start: "08:00", brkStart: "12:00" },
+  { label: "12x36 diurno (7h às 19h)", name: "Plantão 12x36 diurno", hours: "12", brk: "0", start: "07:00", brkStart: "12:00", cycle: true },
+  { label: "12x36 noturno (19h às 7h)", name: "Plantão 12x36 noturno", hours: "12", brk: "0", start: "19:00", brkStart: "00:00", cycle: true, crosses: true },
 ];
 
+/** Escala de revezamento: os dias de trabalho seguem o ciclo a partir do primeiro plantão, e não os dias da semana. */
+function CycleEditor({ value, onChange, hours, defaultStart }: {
+  value: CycleForm | null; onChange: (c: CycleForm | null) => void; hours: string; defaultStart: string;
+}) {
+  const avg = value && Number(value.work) > 0 && Number(value.off) > 0
+    ? Math.round(Number(hours) * 60 * Number(value.work) * 7 / (Number(value.work) + Number(value.off))) : 0;
+  return (
+    <>
+      <label className="check">
+        <input type="checkbox" checked={!!value}
+          onChange={(e) => onChange(e.target.checked ? { work: "1", off: "1", start: defaultStart, holidays: true } : null)} />
+        <span>
+          Escala de revezamento (12x36, 6x1…)
+          <span className="muted small" style={{ display: "block", fontWeight: 400 }}>Os dias de trabalho seguem o ciclo, e não os dias da semana.</span>
+        </span>
+      </label>
+      {value && (
+        <>
+          <div className="grid2 keep">
+            <label>Dias de trabalho seguidos<input type="number" min="1" max="14" required value={value.work} onChange={(e) => onChange({ ...value, work: e.target.value })} /></label>
+            <label>Dias de folga seguidos<input type="number" min="1" max="14" required value={value.off} onChange={(e) => onChange({ ...value, off: e.target.value })} /></label>
+            <label>Primeiro dia de trabalho<input type="date" required value={value.start} onChange={(e) => onChange({ ...value, start: e.target.value })} /></label>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={value.holidays} onChange={(e) => onChange({ ...value, holidays: e.target.checked })} />
+            <span>
+              Feriado em dia de plantão é dia normal de trabalho
+              <span className="muted small" style={{ display: "block", fontWeight: 400 }}>
+                Na 12x36, a remuneração já cobre o descanso e os feriados (CLT art. 59-A): deixe marcado. Desmarcado, o feriado vira folga.
+              </span>
+            </span>
+          </label>
+          <p className="muted small" style={{ margin: "0 0 12px" }}>
+            Média semanal: <b>{fmtMinutes(avg)}</b>. Para duas equipes que se revezam, crie uma jornada para cada uma, com o primeiro dia de
+            trabalho em dias seguidos. Na escala sem intervalo, o intervalo é indenizado e não aparece nas inconsistências.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
 /** Aviso (não bloqueia) quando o intervalo fica abaixo do mínimo da CLT (art. 71) para a carga informada. */
-function BreakHint({ hours, brk }: { hours: string; brk: string }) {
+function BreakHint({ hours, brk, cyclic }: { hours: string; brk: string; cyclic?: boolean }) {
   const h = Number(hours), b = Number(brk);
+  if (cyclic && b === 0 && h > 6) {
+    return <p className="muted small" style={{ margin: "0 0 12px" }}>Sem intervalo: na escala 12x36 o intervalo pode ser <b>indenizado</b> (CLT art. 59-A).</p>;
+  }
   if (b === 0 && h > 0 && h <= 4) return <p className="muted small" style={{ margin: "0 0 12px" }}>Sem intervalo: o ponto do dia tem só <b>entrada</b> e <b>saída</b>.</p>;
   const min = h > 6 ? 60 : h > 4 ? 15 : 0;
   if (b >= min) return null;
@@ -145,9 +194,13 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
   const [brkStart, setBrkStart] = useState("12:00");
   const [crosses, setCrosses] = useState(false);
   const [plans, setPlans] = useState<Record<number, PlanForm> | null>(null);
+  const [cyc, setCyc] = useState<CycleForm | null>(null);
+  const { company } = useAuth();
+  const today = todayLocal(company!.timezone);
   const [change, setChange] = useState<{ id: number; value: boolean } | null>(null); // confirmação na própria tela
   const [editing, setEditing] = useState<{
     id: number; name: string; days: number[]; hours: string; brk: string; tol: string; start: string; brkStart: string; plans: Record<number, PlanForm> | null;
+    cyc: CycleForm | null;
   } | null>(null);
   const [removing, setRemoving] = useState<number | null>(null);
   const n = useNotice();
@@ -175,9 +228,12 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
       await api(`/schedules/${editing.id}`, {
         method: "PATCH",
         body: {
-          name: editing.name, weekdays: editing.days, daily_minutes: Math.round(Number(editing.hours) * 60), break_minutes: Number(editing.brk),
+          name: editing.name, daily_minutes: Math.round(Number(editing.hours) * 60), break_minutes: Number(editing.brk),
           tolerance_minutes: Number(editing.tol), start_time: editing.start, break_start: editing.brkStart,
-          day_plans: dayPlansPayload(editing.days, { start: editing.start, hours: editing.hours, brk: editing.brk, brkStart: editing.brkStart }, editing.plans),
+          ...(editing.cyc
+            ? { cycle: cyclePayload(editing.cyc) }
+            : { cycle: null, weekdays: editing.days,
+                day_plans: dayPlansPayload(editing.days, { start: editing.start, hours: editing.hours, brk: editing.brk, brkStart: editing.brkStart }, editing.plans) }),
         },
       });
       n.ok("Jornada atualizada.");
@@ -208,11 +264,12 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
         body: {
           name, weekdays: days, daily_minutes: Math.round(Number(hours) * 60), break_minutes: Number(brk),
           tolerance_minutes: Number(tol), start_time: start, break_start: brkStart, crosses_midnight: crosses,
-          day_plans: dayPlansPayload(days, { start, hours, brk, brkStart }, plans),
+          ...(cyc ? { cycle: cyclePayload(cyc) } : { day_plans: dayPlansPayload(days, { start, hours, brk, brkStart }, plans) }),
         },
       });
       setName("");
       setPlans(null);
+      setCyc(null);
       n.ok("Jornada criada.");
       await load();
     } catch (err) {
@@ -228,12 +285,17 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
         <section className="card" key={s.id}>
           <strong>{s.name}</strong>
           <div className="quick" style={{ margin: "8px 0" }}>
-            {DAYS.map((d, i) => (
+            {s.cycle ? <span className="pill">Escala {s.cycle_label}</span> : DAYS.map((d, i) => (
               <span key={d} className={`pill ${s.weekdays.split(",").includes(String(i)) ? "" : "off-pill"}`}>{d}</span>
             ))}
             {s.crosses_midnight && <span className="pill warn-pill">Vira a meia-noite</span>}
           </div>
-          {hasOwnPlans(s) ? (
+          {s.cycle ? (
+            <p className="muted small" style={{ margin: 0 }}>
+              {cycleText(s)} · {s.break_minutes > 0 ? `intervalo de ${s.break_minutes} min` : "intervalo indenizado"} · média de{" "}
+              {fmtMinutes(weekMinutes(s))} por semana{s.cycle.holidays_worked ? " · feriado no plantão é dia normal" : ""}
+            </p>
+          ) : hasOwnPlans(s) ? (
             <>
               {weekGroups(s).map((g) => (
                 <p key={g.days} className="small" style={{ margin: "0 0 2px" }}><b>{g.days}</b>: {g.text} ({fmtMinutes(g.minutes)})</p>
@@ -259,7 +321,8 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
                 const days = s.weekdays.split(",").filter(Boolean).map(Number);
                 const base = { start: s.start_time, hours: String(s.daily_minutes / 60), brk: String(s.break_minutes), brkStart: s.break_start };
                 setEditing({ id: s.id, name: s.name, days, ...base, tol: String(s.tolerance_minutes),
-                  plans: hasOwnPlans(s) ? formRows(days, base, s.day_plans) : null });
+                  plans: hasOwnPlans(s) ? formRows(days, base, s.day_plans) : null,
+                  cyc: s.cycle ? { work: String(s.cycle.work), off: String(s.cycle.off), start: s.cycle.start, holidays: s.cycle.holidays_worked } : null });
               }}>Editar jornada</button>
               <button className="danger" onClick={() => setRemoving(s.id)}>Excluir</button>
             </div>
@@ -273,13 +336,17 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
           {editing?.id === s.id && (
             <form className="card" onSubmit={saveSchedule} style={{ marginTop: 8 }} aria-label={`Editar ${s.name}`}>
               <label>Nome<input required minLength={2} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></label>
-              <p className="section-title">Dias de trabalho</p>
-              <div className="quick" role="group" aria-label="Dias de trabalho">
-                {DAYS.map((d, i) => (
-                  <button type="button" key={d} className={`fchip ${editing.days.includes(i) ? "on" : ""}`} aria-pressed={editing.days.includes(i)}
-                    onClick={() => setEditing({ ...editing, days: editing.days.includes(i) ? editing.days.filter((x) => x !== i) : [...editing.days, i] })}>{d}</button>
-                ))}
-              </div>
+              <CycleEditor value={editing.cyc} onChange={(c) => setEditing({ ...editing, cyc: c, days: c ? editing.days : (editing.days.length === 7 ? [0, 1, 2, 3, 4] : editing.days) })}
+                hours={editing.hours} defaultStart={today} />
+              {!editing.cyc && <p className="section-title">Dias de trabalho</p>}
+              {!editing.cyc && (
+                <div className="quick" role="group" aria-label="Dias de trabalho">
+                  {DAYS.map((d, i) => (
+                    <button type="button" key={d} className={`fchip ${editing.days.includes(i) ? "on" : ""}`} aria-pressed={editing.days.includes(i)}
+                      onClick={() => setEditing({ ...editing, days: editing.days.includes(i) ? editing.days.filter((x) => x !== i) : [...editing.days, i] })}>{d}</button>
+                  ))}
+                </div>
+              )}
               <div className="grid2 keep">
                 <label>Carga diária (h)<input type="number" min="0" max="12" step="0.25" value={editing.hours} onChange={(e) => setEditing({ ...editing, hours: e.target.value })} /></label>
                 <label>Intervalo (min; 0 = sem intervalo)<input type="number" min="0" max="240" value={editing.brk} onChange={(e) => setEditing({ ...editing, brk: e.target.value })} /></label>
@@ -287,9 +354,11 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
                 <label>Primeira entrada<input type="time" required value={editing.start} onChange={(e) => setEditing({ ...editing, start: e.target.value })} /></label>
                 {Number(editing.brk) > 0 && <label>Início do intervalo<input type="time" required value={editing.brkStart} onChange={(e) => setEditing({ ...editing, brkStart: e.target.value })} /></label>}
               </div>
-              <BreakHint hours={editing.hours} brk={editing.brk} />
-              <DayPlansEditor days={editing.days} base={{ start: editing.start, hours: editing.hours, brk: editing.brk, brkStart: editing.brkStart }}
-                rows={editing.plans} onRows={(p) => setEditing({ ...editing, plans: p })} />
+              <BreakHint hours={editing.hours} brk={editing.brk} cyclic={!!editing.cyc} />
+              {!editing.cyc && (
+                <DayPlansEditor days={editing.days} base={{ start: editing.start, hours: editing.hours, brk: editing.brk, brkStart: editing.brkStart }}
+                  rows={editing.plans} onRows={(p) => setEditing({ ...editing, plans: p })} />
+              )}
               <p className="muted small">Só o nome muda sem efeito no cálculo. As demais mudanças valem para o Espelho de dias ainda abertos e são recusadas se um mês fechado tiver marcações de pessoas desta jornada. Tudo fica na auditoria.</p>
               <div className="row"><button className="primary">Salvar</button><button type="button" onClick={() => setEditing(null)}>Cancelar</button></div>
             </form>
@@ -319,18 +388,22 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
               {SCHEDULE_PRESETS.map((p) => (
                 <button type="button" key={p.label} className="fchip" onClick={() => {
                   if (!name.trim()) setName(p.name);
-                  setHours(p.hours); setBrk(p.brk); setStart(p.start); setBrkStart(p.brkStart); setDays([0, 1, 2, 3, 4]); setCrosses(false); setPlans(null);
+                  setHours(p.hours); setBrk(p.brk); setStart(p.start); setBrkStart(p.brkStart); setDays([0, 1, 2, 3, 4]); setCrosses(!!p.crosses); setPlans(null);
+                  setCyc(p.cycle ? { work: "1", off: "1", start: today, holidays: true } : null);
                 }}>{p.label}</button>
               ))}
             </div>
             <label>Nome<input required value={name} onChange={(e) => setName(e.target.value)} /></label>
-            <p className="section-title">Dias de trabalho</p>
-            <div className="quick" role="group" aria-label="Dias de trabalho">
-              {DAYS.map((d, i) => (
-                <button type="button" key={d} className={`fchip ${days.includes(i) ? "on" : ""}`} aria-pressed={days.includes(i)}
-                  onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{d}</button>
-              ))}
-            </div>
+            <CycleEditor value={cyc} onChange={setCyc} hours={hours} defaultStart={today} />
+            {!cyc && <p className="section-title">Dias de trabalho</p>}
+            {!cyc && (
+              <div className="quick" role="group" aria-label="Dias de trabalho">
+                {DAYS.map((d, i) => (
+                  <button type="button" key={d} className={`fchip ${days.includes(i) ? "on" : ""}`} aria-pressed={days.includes(i)}
+                    onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{d}</button>
+                ))}
+              </div>
+            )}
             <div className="grid2 keep">
               <label>Carga diária (h)<input type="number" min="0" max="12" step="0.25" value={hours} onChange={(e) => setHours(e.target.value)} /></label>
               <label>Intervalo (min; 0 = sem intervalo)<input type="number" min="0" max="240" value={brk} onChange={(e) => setBrk(e.target.value)} /></label>
@@ -338,8 +411,8 @@ function Schedules({ readOnly }: { readOnly: boolean }) {
               <label>Primeira entrada<input type="time" required value={start} onChange={(e) => setStart(e.target.value)} /></label>
               {Number(brk) > 0 && <label>Início do intervalo<input type="time" required value={brkStart} onChange={(e) => setBrkStart(e.target.value)} /></label>}
             </div>
-            <BreakHint hours={hours} brk={brk} />
-            <DayPlansEditor days={days} base={{ start, hours, brk, brkStart }} rows={plans} onRows={setPlans} />
+            <BreakHint hours={hours} brk={brk} cyclic={!!cyc} />
+            {!cyc && <DayPlansEditor days={days} base={{ start, hours, brk, brkStart }} rows={plans} onRows={setPlans} />}
             <label className="check">
               <input type="checkbox" checked={crosses} onChange={(e) => setCrosses(e.target.checked)} />
               <span>

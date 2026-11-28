@@ -156,6 +156,9 @@ export interface Schedule {
   /** Horário próprio de alguns dias da semana ("0" = segunda); os outros dias de trabalho seguem o padrão acima. */
   day_plans?: Record<string, DayPlan> | null;
   week_minutes?: number;
+  /** Escala cíclica (12x36, 6x1...): os dias de trabalho seguem o ciclo a partir de `start`, não os dias da semana. */
+  cycle?: { work: number; off: number; start: string; holidays_worked: boolean } | null;
+  cycle_label?: string | null;
 }
 
 export interface DayPlan { start_time: string; daily_minutes: number; break_start: string; break_minutes: number }

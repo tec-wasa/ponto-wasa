@@ -175,6 +175,14 @@ class DayPlanIn(BaseModel):
     break_minutes: int = Field(0, ge=0, le=240)
 
 
+class CycleIn(BaseModel):
+    """Escala cíclica: `work` dias de trabalho e `off` de folga, repetidos a partir de `start` (um dia de trabalho)."""
+    work: int = Field(1, ge=1, le=14)
+    off: int = Field(1, ge=1, le=14)
+    start: date
+    holidays_worked: bool = True  # 12x36: feriado no dia de plantão é dia normal (CLT art. 59-A, parágrafo único)
+
+
 class ScheduleIn(BaseModel):
     name: str
     weekdays: list[int] = [0, 1, 2, 3, 4]
@@ -185,6 +193,7 @@ class ScheduleIn(BaseModel):
     break_start: str = Field("12:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     crosses_midnight: bool = False  # turno que começa num dia e termina no outro
     day_plans: dict[int, DayPlanIn] | None = None  # 0 = segunda; só os dias com horário diferente do padrão
+    cycle: CycleIn | None = None  # escala cíclica (12x36...): os dias de trabalho seguem o ciclo, não `weekdays`
 
 
 class SchedulePatch(BaseModel):
@@ -199,6 +208,7 @@ class SchedulePatch(BaseModel):
     break_start: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     crosses_midnight: bool | None = None
     day_plans: dict[int, DayPlanIn] | None = None  # {} apaga os horários próprios
+    cycle: CycleIn | None = None  # null explícito volta à jornada semanal (informe também `weekdays`)
 
 
 class ScheduleOut(ORM):
@@ -212,12 +222,15 @@ class ScheduleOut(ORM):
     break_start: str
     crosses_midnight: bool = False
     day_plans: dict[str, dict] | None = None
-    week_minutes: int = 0
+    cycle: dict | None = None
+    week_minutes: int = 0  # na escala cíclica, a média semanal
+    cycle_label: str | None = None  # "12x36", "6x1"...
 
     @model_validator(mode="after")
     def _week(self):
         from .services import workday  # carga semanal: soma das cargas de cada dia de trabalho
         self.week_minutes = workday.week_minutes(self)  # type: ignore[arg-type]
+        self.cycle_label = workday.cycle_label(self)  # type: ignore[arg-type]
         return self
 
 

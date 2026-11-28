@@ -39,3 +39,17 @@ describe("jornada por dia da semana", () => {
     expect(formWeekMinutes([0, 1, 2, 3, 4, 5], base, rows)).toBe(43 * 60);
   });
 });
+
+describe("escala cíclica", () => {
+  it("descreve a escala e não usa horário por dia", async () => {
+    const { cycleText, cyclePayload, hasOwnPlans, weekMinutes: avg } = await import("./scheduleDays");
+    const c: Schedule = { ...s, weekdays: "0,1,2,3,4,5,6", daily_minutes: 720, break_minutes: 0, start_time: "19:00", day_plans: null,
+      cycle: { work: 1, off: 1, start: "2026-08-03", holidays_worked: true }, cycle_label: "12x36" };
+    expect(cycleText(c)).toBe("19:00-07:00 · 1 dia de trabalho e 1 dia de folga, desde 03/08/2026");
+    expect(hasOwnPlans(c)).toBe(false);
+    expect(avg(c)).toBe(42 * 60); // média: 12 h a cada 2 dias
+    expect(avg({ ...c, daily_minutes: 440, cycle: { ...c.cycle!, work: 6, off: 1 } })).toBe(44 * 60);
+    expect(cyclePayload({ work: "6", off: "1", start: "2026-08-01", holidays: false })).toEqual({ work: 6, off: 1, start: "2026-08-01", holidays_worked: false });
+    expect(cyclePayload(null)).toBeNull();
+  });
+});

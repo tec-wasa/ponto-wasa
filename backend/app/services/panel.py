@@ -55,7 +55,7 @@ def person_state(db: Session, company: Company, user: User, at: datetime, voided
     rule = schedule_rule(sched)
     start_min = _hm(workday.plan_or_base(sched, day.weekday()).start_time) if sched else 8 * 60  # o horário de hoje
     holiday = company_holidays(db, company, day, day).get(day)
-    working = day.weekday() in rule.weekdays and not holiday
+    working = rule.works(day) and (not holiday or rule.holidays_worked)
 
     def local(p: Punch) -> datetime:
         return p.occurred_at.replace(tzinfo=utc).astimezone(zone)

@@ -19,6 +19,8 @@ def schedule_rule(sched: Schedule | None) -> ScheduleRule:
         daily_minutes=sched.daily_minutes,
         tolerance_minutes=sched.tolerance_minutes, crosses_midnight=sched.crosses_midnight,
         daily_by_weekday=workday.daily_by_weekday(sched),
+        cycle=workday.cycle_of(sched), holidays_worked=workday.holidays_worked(sched),
+        break_indemnified=bool(workday.cycle_of(sched)) and sched.break_minutes == 0,
     )
 
 

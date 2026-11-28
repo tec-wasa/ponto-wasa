@@ -94,7 +94,9 @@ def detect(days: list[DayResult], start: date, end: date, today: date) -> list[F
         elif d.status == "incompleto":
             emit("saida_ausente", "Há uma entrada sem a saída: complete no tratamento.")
         elif d.worked > 0:
-            if d.worked > LONG_DAY and d.break_minutes < LONG_BREAK:
+            if d.break_indemnified:  # escala sem intervalo previsto: intervalo indenizado (CLT art. 59-A)
+                pass
+            elif d.worked > LONG_DAY and d.break_minutes < LONG_BREAK:
                 emit("intervalo", f"Intervalo de {hm(d.break_minutes)} numa jornada de {hm(d.worked)}; o mínimo é 1 h.")
             elif SHORT_DAY < d.worked <= LONG_DAY and d.break_minutes < SHORT_BREAK:
                 emit("intervalo", f"Intervalo de {hm(d.break_minutes)} numa jornada de {hm(d.worked)}; o mínimo é 15 min.")

@@ -300,22 +300,31 @@ def create_schedule(
     err = workday.validate(base, body.crosses_midnight)
     if err:
         raise HTTPException(422, err)
-    wds = sorted(set(body.weekdays))
+    cycle = _cycle(body.cycle.model_dump()) if body.cycle else None
+    wds = list(range(7)) if cycle else sorted(set(body.weekdays))  # na escala, os dias seguem o ciclo
     try:
-        plans = workday.clean_day_plans({k: v.model_dump() for k, v in (body.day_plans or {}).items()}, base, wds, body.crosses_midnight)
+        plans = None if cycle else workday.clean_day_plans(
+            {k: v.model_dump() for k, v in (body.day_plans or {}).items()}, base, wds, body.crosses_midnight)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     sched = Schedule(
         company_id=actor.company_id, name=body.name, start_time=body.start_time, break_start=body.break_start,
         weekdays=",".join(str(d) for d in wds),
         daily_minutes=body.daily_minutes, break_minutes=body.break_minutes,
-        tolerance_minutes=body.tolerance_minutes, crosses_midnight=body.crosses_midnight, day_plans=plans,
+        tolerance_minutes=body.tolerance_minutes, crosses_midnight=body.crosses_midnight, day_plans=plans, cycle=cycle,
     )
     db.add(sched)
     db.flush()
-    audit.log(db, actor, "create", "schedule", sched.id, after=body.model_dump(), ip=client_ip(request))
+    audit.log(db, actor, "create", "schedule", sched.id, after=body.model_dump(mode="json"), ip=client_ip(request))
     db.commit()
     return sched
+
+
+def _cycle(c: dict) -> dict:
+    """Escala cíclica como fica guardada (data em ISO)."""
+    # no PATCH, os campos com valor padrão podem não vir (exclude_unset)
+    return {"work": c.get("work", 1), "off": c.get("off", 1), "start": c["start"].isoformat(),
+            "holidays_worked": bool(c.get("holidays_worked", True))}
 
 
 def _closed_month_with_punches(db: Session, company_id: int, user_ids: list[int]) -> str | None:
@@ -346,7 +355,15 @@ def patch_schedule(
     if not sched or sched.company_id != actor.company_id:
         raise HTTPException(404, "Jornada não encontrada")
     data = body.model_dump(exclude_unset=True)
+    cycle_sent = "cycle" in data
     data = {k: v for k, v in data.items() if v is not None}
+    if cycle_sent:  # null explícito volta à jornada semanal
+        data["cycle"] = _cycle(data["cycle"]) if data.get("cycle") else None
+    final_cycle = data["cycle"] if cycle_sent else sched.cycle
+    if final_cycle:
+        data["weekdays"] = list(range(7))  # na escala, os dias seguem o ciclo
+    elif cycle_sent and sched.cycle and "weekdays" not in data:
+        raise HTTPException(422, "Para voltar à jornada semanal, informe os dias de trabalho")
     if "weekdays" in data:
         if not data["weekdays"] or any(d < 0 or d > 6 for d in data["weekdays"]):
             raise HTTPException(422, "Dias da semana devem estar entre 0 (segunda) e 6 (domingo), com ao menos um dia")
@@ -357,7 +374,7 @@ def patch_schedule(
     if err:
         raise HTTPException(422, err)
     # horários próprios: os enviados, ou os que já existiam, conferidos de novo com o padrão e os dias finais
-    raw = data["day_plans"] if "day_plans" in data else sched.day_plans
+    raw = None if final_cycle else (data["day_plans"] if "day_plans" in data else sched.day_plans)
     try:
         data["day_plans"] = workday.clean_day_plans(
             {str(k): v for k, v in (raw or {}).items()}, base, [int(x) for x in final["weekdays"].split(",") if x], final["crosses_midnight"])

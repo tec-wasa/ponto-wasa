@@ -92,7 +92,7 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
     faltas = 0
     for d in days:
         j = just.get(d.date)
-        contract = rule.daily(d.date.weekday()) if d.date.weekday() in rule.weekdays and not d.holiday else 0
+        contract = rule.daily(d.date.weekday()) if rule.works(d.date) and (not d.holiday or rule.holidays_worked) else 0
         abono = 0
         if j and d.status not in ("anterior", "futuro"):
             abono = contract if j.minutes is None else min(j.minutes, contract)
@@ -146,8 +146,10 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
         "employer": {"name": company.name, "cnpj": company.cnpj, "address": company.workplace or "", "local": "Local Padrão"},
         "worker": {"name": user.name, "cpf": "".join(c for c in user.cpf if c.isdigit()), "code": user.employee_code or "",
                    "admitted_at": user.admitted_at, "job_title": user.job_title or ""},
-        "schedule": [(WEEKDAY_CAP[wd], plan_periods(p), hm(p.daily_minutes))
-                     for wd in workday.weekdays(sched) if (p := workday.plan(sched, wd))] if sched else [],
+        "schedule": ([(f"Escala {workday.cycle_label(sched)}", plan_periods(workday.base_plan(sched)), hm(sched.daily_minutes))]
+                     if workday.cycle_of(sched) else
+                     [(WEEKDAY_CAP[wd], plan_periods(p), hm(p.daily_minutes))
+                      for wd in workday.weekdays(sched) if (p := workday.plan(sched, wd))]) if sched else [],
         "rows": rows, "totals": totals, "notes": notes, "bank": bank,
         "summary": {"extra50": extra50, "extra100": extra100, "extras": extra50 + extra100, "late": late,
                     "faltas": faltas, "faltas_min": faltas_min, "night": night, "ficta": ficta},

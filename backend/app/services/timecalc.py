@@ -46,9 +46,21 @@ class ScheduleRule:
     crosses_midnight: bool = False  # padrão: o turno se encerra à meia-noite
     # carga de cada dia da semana quando a jornada tem horário próprio por dia (services/workday.py); vazio = daily_minutes
     daily_by_weekday: dict[int, int] = field(default_factory=dict)
+    # Escala cíclica (12x36, 6x1, 5x2 corrido...): (dias de trabalho, dias de folga, primeiro dia de trabalho do ciclo).
+    # Com ela, os dias de trabalho seguem o ciclo e não os dias da semana.
+    cycle: tuple[int, int, date] | None = None
+    holidays_worked: bool = False  # feriado no dia de plantão é dia normal (12x36: CLT art. 59-A, parágrafo único)
+    break_indemnified: bool = False  # escala sem intervalo previsto (12x36 com intervalo indenizado, art. 59-A)
 
     def daily(self, weekday: int) -> int:
         return self.daily_by_weekday.get(weekday, self.daily_minutes)
+
+    def works(self, d: date) -> bool:
+        """Dia de trabalho pela jornada (sem olhar feriado)."""
+        if self.cycle:
+            work, off, start = self.cycle
+            return (d - start).days % (work + off) < work
+        return d.weekday() in self.weekdays
 
 
 @dataclass
@@ -70,6 +82,10 @@ class DayResult:
     last_out: datetime | None = None
     break_minutes: int = 0
     longest_stretch: int = 0
+    # Escala cíclica: o dia é de plantão? (usado nas horas extras, no DSR e nas inconsistências de intervalo)
+    cyclic: bool = False
+    working: bool = False  # dia de trabalho previsto, já considerando feriado
+    break_indemnified: bool = False
 
 
 def compute_month(
@@ -130,8 +146,9 @@ def compute_month(
 
     for d, res in days.items():
         res.holiday = (holidays or {}).get(d)
-        working = d.weekday() in rule.weekdays and not res.holiday
+        working = rule.works(d) and (not res.holiday or rule.holidays_worked)
         res.expected = rule.daily(d.weekday()) if working else 0
+        res.cyclic, res.working, res.break_indemnified = rule.cycle is not None, working, rule.break_indemnified
         day_pairs = pairs.get(d, [])
         just = (justified or {}).get(d)
         if just and working:
@@ -165,7 +182,7 @@ def compute_month(
             res.status = "hoje"
         elif res.justification and not res.punches and just.minutes is None:
             res.status = "justificada"
-        elif res.holiday and not res.punches:
+        elif res.holiday and not res.punches and not working:
             res.status = "feriado"
         elif res.expected == 0 and not res.punches:
             res.status = "folga"

@@ -33,6 +33,9 @@ def contract_text(s: Schedule | None) -> dict:
     if not s:
         return {"name": "Não cadastrado", "days": [], "text": "Sem horário contratual cadastrado", "daily_minutes": 0}
     days = workday.weekdays(s)
+    if workday.cycle_of(s):  # escala cíclica: os dias seguem o ciclo, não a semana
+        return {"name": s.name, "days": days, "text": workday.base_plan(s).text(), "daily_minutes": s.daily_minutes,
+                "weekdays": workday.cycle_text(s)}
     if not workday.is_uniform(s):  # horário próprio em alguns dias: descreve dia a dia, com a carga semanal
         return {"name": s.name, "days": days, "text": workday.describe(s), "daily_minutes": 0,
                 "week_minutes": workday.week_minutes(s), "weekdays": workday.days_label(days)}

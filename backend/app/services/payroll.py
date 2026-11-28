@@ -103,7 +103,10 @@ def night_reduced(minutes: int) -> int:
 
 
 def lost_dsr(days: list[DayResult]) -> list[date]:
-    """O domingo de descanso das semanas (segunda a domingo) com falta sem justificativa, dentro do mês."""
+    """O domingo de descanso das semanas (segunda a domingo) com falta sem justificativa, dentro do mês.
+    Na escala cíclica (12x36) o descanso já faz parte da escala (CLT art. 59-A): não há DSR a descontar aqui."""
+    if any(d.cyclic for d in days):
+        return []
     by_date = {d.date: d for d in days}
     out = []
     for d in days:

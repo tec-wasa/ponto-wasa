@@ -59,11 +59,27 @@ export function weekGroups(s: Schedule): { days: string; text: string; minutes: 
 }
 
 export function weekMinutes(s: Schedule): number {
+  if (s.cycle) return Math.round(s.daily_minutes * s.cycle.work * 7 / (s.cycle.work + s.cycle.off)); // média semanal da escala
   return weekdaysOf(s).reduce((sum, wd) => sum + (planOf(s, wd)?.daily_minutes ?? 0), 0);
 }
 
 export function hasOwnPlans(s: Schedule): boolean {
-  return weekGroups(s).length > 1;
+  return !s.cycle && weekGroups(s).length > 1;
+}
+
+/** Escala cíclica: "07:00-19:00 · 1 dia de trabalho e 1 de folga, desde 03/08/2026". */
+export function cycleText(s: Schedule): string {
+  if (!s.cycle) return "";
+  const { work, off, start } = s.cycle;
+  const days = (n: number) => `${n} dia${n > 1 ? "s" : ""}`;
+  return `${periodsText(basePlan(s))} · ${days(work)} de trabalho e ${days(off)} de folga, desde ${start.split("-").reverse().join("/")}`;
+}
+
+/** Formulário da escala: valores como o usuário digita. */
+export interface CycleForm { work: string; off: string; start: string; holidays: boolean }
+
+export function cyclePayload(c: CycleForm | null) {
+  return c ? { work: Number(c.work), off: Number(c.off), start: c.start, holidays_worked: c.holidays } : null;
 }
 
 // --- Formulário ---------------------------------------------------------------

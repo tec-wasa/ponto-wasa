@@ -32,6 +32,10 @@ def company_rule(company: Company) -> dict[str, dict]:
 
 
 def day_type(d: DayResult) -> str:
+    if d.cyclic:  # escala: o plantão (mesmo em domingo ou feriado compensado) é dia normal; a folga trabalhada é descanso
+        if d.working:
+            return "util"
+        return "feriado" if d.holiday else "domingo"
     if d.holiday:
         return "feriado"
     return {5: "sabado", 6: "domingo"}.get(d.date.weekday(), "util")

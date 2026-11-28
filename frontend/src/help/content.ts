@@ -1029,6 +1029,16 @@ export const TOPICS: Topic[] = [
         tip: "Num dia sem intervalo, a pessoa bate só entrada e saída naquele dia. Na lista de jornadas, os dias com o mesmo horário aparecem juntos (ex.: Seg a Qui).",
       },
       {
+        h: "Escala de revezamento (12x36, 6x1…)",
+        steps: [
+          "Em **Criar uma jornada**, toque no modelo **12x36 diurno** ou **12x36 noturno**, ou marque **Escala de revezamento** e informe os dias de trabalho e de folga seguidos (12x36 = 1 e 1; 6x1 = 6 e 1).",
+          "Em **Primeiro dia de trabalho**, informe a data de um plantão da equipe. A partir dela, o ciclo se repete.",
+          "Na 12x36, deixe marcado **Feriado em dia de plantão é dia normal de trabalho** (CLT art. 59-A). Desmarcado, o feriado vira folga.",
+          "Para duas equipes que se revezam, crie duas jornadas (ex.: Plantão A e Plantão B), com o primeiro dia de trabalho em dias seguidos.",
+        ],
+        tip: "Na escala, a hora extra do plantão conta como dia útil, mesmo no domingo, e o trabalho na folga conta como descanso (100 % no padrão). Não há DSR a descontar por falta: o descanso já faz parte da escala. Com intervalo 0, o intervalo é indenizado e não aparece nas inconsistências.",
+      },
+      {
         h: "Meio período e estágio (4 h sem intervalo)",
         steps: [
           "Em **Criar uma jornada**, toque no modelo **Meio período 4 h, sem intervalo** (ou preencha Carga diária **4** e Intervalo **0**).",

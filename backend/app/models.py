@@ -94,6 +94,9 @@ class Schedule(Base):
     # Horário próprio de alguns dias da semana ({"5": {"start_time", "daily_minutes", "break_start", "break_minutes"}});
     # os dias de trabalho sem entrada aqui seguem os campos acima (services/workday.py).
     day_plans: Mapped[dict | None] = mapped_column(JSON, default=None)
+    # Escala cíclica: {"work": 1, "off": 1, "start": "2026-11-02", "holidays_worked": true} (12x36). Com ela, os dias de
+    # trabalho seguem o ciclo a partir de "start" (um dia de trabalho), e não os dias da semana.
+    cycle: Mapped[dict | None] = mapped_column(JSON, default=None)
 
 
 class User(Base):
