@@ -246,6 +246,7 @@ export interface Absence {
   user_name: string | null;
   kind: string;
   kind_label: string;
+  paid?: boolean;
   start_date: string;
   end_date: string;
   minutes: number | null;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { UNPAID_NOTE, useReasons } from "../reasons";
 import type { User } from "../types";
 import { KIND_LABEL, currentMonth, fmtDateTimeMin, fmtMinutes, fmtMonth, fmtTime, localToUtcIso, shiftMonth, todayLocal } from "../util";
 
@@ -33,8 +34,6 @@ const STATUS: Record<string, string> = {
 const ORDER = ["entrada", "inicio_intervalo", "fim_intervalo", "saida"];
 const INCLUDE_REASONS = ["Esqueceu de bater", "Trabalho externo", "Falha no aparelho", "Sem internet no momento"];
 const VOID_REASONS = ["Batida duplicada", "Batida por engano", "Batida fora do horário real"];
-const JUSTIFY_KINDS: [string, string][] = [["abono", "Abono"], ["atestado_medico", "Atestado médico"], ["ferias", "Férias"],
-  ["licenca", "Licença"], ["afastamento_inss", "Afastamento INSS"]];
 const attention = (d: Day) => d.status === "falta" || d.status === "incompleto" || d.warnings.length > 0 || d.pending.length > 0;
 const sign = (m: number) => (m > 0 ? "+" : "") + fmtMinutes(m);
 
@@ -321,11 +320,13 @@ function IncludeForm({ date, tz, suggested, userId, act, onDone }: {
 function JustifyForm({ date, userId, act, onDone }: {
   date: string; userId: number; act: (p: string, b: object | undefined, ok: string) => Promise<boolean>; onDone: () => void;
 }) {
+  const active = useReasons().reasons.filter((r) => r.active);
   const [kind, setKind] = useState("abono");
   const [partial, setPartial] = useState(false);
   const [hours, setHours] = useState("1");
   const [reason, setReason] = useState("");
-  const canPartial = kind === "abono" || kind === "atestado_medico";
+  const reasonOf = active.find((r) => r.code === kind);
+  const canPartial = !!reasonOf?.partial;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -340,9 +341,10 @@ function JustifyForm({ date, userId, act, onDone }: {
     <form className="card" style={{ marginTop: 8 }} onSubmit={submit} aria-label="Justificar o dia">
       <label>Tipo
         <select value={kind} onChange={(e) => setKind(e.target.value)}>
-          {JUSTIFY_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {active.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
         </select>
       </label>
+      {reasonOf && !reasonOf.paid && <p className="alert warn small">{UNPAID_NOTE}</p>}
       {canPartial && (
         <label className="check">
           <input type="checkbox" checked={partial} onChange={(e) => setPartial(e.target.checked)} />

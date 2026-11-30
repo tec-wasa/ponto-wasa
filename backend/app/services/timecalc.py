@@ -52,6 +52,7 @@ class Justification:
     """Ausência justificada aprovada que cobre um dia. `minutes` vazio = dia inteiro."""
     label: str
     minutes: int | None = None
+    paid: bool = True  # abona a jornada; sem abono o dia fica justificado, mas as horas continuam devidas
 
 
 @dataclass
@@ -109,6 +110,7 @@ class DayResult:
     night_extended: int = 0  # minutos depois das 5h contados como noturnos (Súmula 60, II), já somados em night_minutes
     working: bool = False  # dia de trabalho previsto, já considerando feriado
     break_indemnified: bool = False
+    unpaid: bool = False  # justificado sem abono (as horas do dia continuam devidas)
 
 
 def compute_month(
@@ -200,7 +202,9 @@ def compute_month(
         day_pairs = pairs.get(d, [])
         just = (justified or {}).get(d)
         if just and working:
-            if just.minutes is None:
+            if not just.paid:  # justificado sem abono: anota o motivo, mas a jornada continua devida
+                res.justification, res.unpaid = just.label, True
+            elif just.minutes is None:
                 res.justification, res.expected = just.label, 0
             elif any(when.date() == d for when, _ in local):  # parcial só vale se houve marcações no dia
                 res.justification, res.expected = just.label, max(0, res.expected - just.minutes)
@@ -233,6 +237,7 @@ def compute_month(
             res.status = "hoje"
         elif res.justification and not res.punches and just.minutes is None:
             res.status = "justificada"
+            res.balance = -res.expected  # sem abono, o dia continua devido (com abono, a jornada já é zero)
         elif res.holiday and not res.punches and not working:
             res.status = "feriado"
         elif res.expected == 0 and not res.punches:

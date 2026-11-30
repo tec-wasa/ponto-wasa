@@ -5,7 +5,9 @@ import { useAuth } from "../auth";
 import type { Absence, User } from "../types";
 import { todayLocal } from "../util";
 import AbsenceBatch from "./AbsenceBatch";
-import { ABS_STATUS, AbsenceForm, HR_KINDS, absencePeriod } from "./Absences";
+import { useReasons } from "../reasons";
+import AbsenceReasons from "./AbsenceReasons";
+import { ABS_STATUS, AbsenceForm, absencePeriod } from "./Absences";
 
 /** Gestão > Ausências: as ausências da equipe/empresa e, para o RH, o registro direto (já aprovado) e o cancelamento. */
 export default function TeamAbsences() {
@@ -16,6 +18,8 @@ export default function TeamAbsences() {
   const [people, setPeople] = useState<User[]>([]);
   const [msg, setMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
   const [cancelling, setCancelling] = useState<number | null>(null);
+  const { reasons, reload: reloadReasons } = useReasons();
+  const active = reasons.filter((r) => r.active);
 
   const load = useCallback(async () => {
     try {
@@ -49,14 +53,15 @@ export default function TeamAbsences() {
       {register && (
         <details className="fold">
           <summary>Registrar ausência de um colaborador</summary>
-          <AbsenceForm kinds={HR_KINDS} today={todayLocal(tz)} people={people} submitLabel="Registrar"
+          <AbsenceForm reasons={active} today={todayLocal(tz)} people={people} submitLabel="Registrar"
             onDone={() => { setMsg({ type: "ok", text: "Ausência registrada e já aprovada." }); void load(); }}
             onFail={(t) => setMsg({ type: "error", text: t })}
             note="O registro feito aqui entra aprovado e fica na trilha de auditoria. Férias, licenças e afastamentos só são registrados aqui." />
         </details>
       )}
 
-      {register && <AbsenceBatch people={people} onChanged={() => void load()} onMsg={(m) => { setMsg(m); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+      {register && <AbsenceReasons reasons={reasons} onChanged={() => void reloadReasons()} onMsg={setMsg} />}
+      {register && <AbsenceBatch people={people} reasons={active.filter((r) => !r.sensitive)} onChanged={() => void load()} onMsg={(m) => { setMsg(m); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
 
       <section className="card" aria-labelledby="h-lista">
         <h2 id="h-lista" className="section-title">{user?.scope === "team" ? "Ausências da equipe" : "Ausências da empresa"}</h2>

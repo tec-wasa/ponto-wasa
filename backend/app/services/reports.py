@@ -14,9 +14,8 @@ from sqlalchemy.orm import Session
 from .. import permissions as perm
 from ..models import Absence, AuditLog, Company, Kiosk, Punch, User, utcnow
 from . import absences as absences_svc
-from . import hourbank, mirror, overtime, panel
+from . import hourbank, mirror, overtime, panel, reasons
 from .layout import latin1_safe
-from .mirror import ABSENCE_LABEL
 from .pdf import NEXT_LINE, _br_date, _fmt_cpf, _hm, _new_pdf
 from .punching import KIND_LABEL
 
@@ -134,10 +133,11 @@ def absences_report(db: Session, company: Company, actor: User, start: date, end
     if status:
         q = q.where(Absence.status == status)
     rows = []
+    cat = reasons.catalog(db, company.id)
     for a, owner in db.execute(q.order_by(User.name, Absence.start_date)).all():
-        detail = absences_svc.can_view_detail(actor, a)  # dado de saúde: só o RH/admin (e o dono) veem o motivo
+        detail = absences_svc.can_view_detail(actor, a, cat)  # dado de saúde: só o RH/admin (e o dono) veem o motivo
         rows.append({
-            "name": owner.name, "cpf": owner.cpf, "kind": ABSENCE_LABEL[a.kind], "start": a.start_date.isoformat(),
+            "name": owner.name, "cpf": owner.cpf, "kind": reasons.get(cat, a.kind).label, "start": a.start_date.isoformat(),
             "end": a.end_date.isoformat(), "days": (a.end_date - a.start_date).days + 1, "minutes": a.minutes,
             "status": STATUS_LABEL[a.status], "reason": a.reason if detail else "(restrito)",
         })

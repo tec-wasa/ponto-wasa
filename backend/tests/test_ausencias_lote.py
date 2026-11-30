@@ -58,7 +58,7 @@ def test_partial_abono_and_validation(client, world, ana, beto):
     r = batch(client, hr, [ana, beto], minutes=120)  # queda de energia: 2 h abonadas
     assert r.status_code == 200 and len(r.json()["created"]) == 2
     d = weekday_before(14)
-    assert batch(client, hr, [ana], day=d, kind="licenca").status_code == 422  # em lote: só abono e férias
+    assert batch(client, hr, [ana], day=d, kind="atestado_medico").status_code == 422  # dado de saúde: só individual
     assert batch(client, hr, [ana], day=d, kind="ferias", minutes=60).status_code == 422  # férias não são parciais
     assert batch(client, hr, [], day=d).status_code == 422
 

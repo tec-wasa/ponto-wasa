@@ -6,18 +6,10 @@ from sqlalchemy.orm import Session
 
 from .. import permissions as perm
 from ..models import Absence, Company, User
-from .mirror import ABSENCE_LABEL
+from . import reasons
 from .punching import month_is_closed
 
-# O que o próprio colaborador pode pedir (depois aprovado pelo gestor ou pelo RH).
-EMPLOYEE_KINDS = ("atestado_medico", "abono")
-# Só o RH/admin registra (já entram aprovados): dependem de documento e de regra da empresa.
-HR_ONLY_KINDS = ("ferias", "licenca", "afastamento_inss")
-ALL_KINDS = EMPLOYEE_KINDS + HR_ONLY_KINDS
-# Podem ser parciais (em minutos, num único dia): consulta, comparecimento, saída antecipada.
-PARTIAL_KINDS = ("atestado_medico", "abono")
-# Dado de saúde (LGPD, art. 11): o motivo e o anexo só o dono e o RH veem; o gestor vê que existe e o período.
-SENSITIVE_KINDS = ("atestado_medico", "afastamento_inss")
+# Quem pode pedir, o que pode ser parcial e o que é dado de saúde vêm do cadastro de motivos (services/reasons.py).
 
 MAX_DAYS = 366
 EMPLOYEE_LOOKBACK_DAYS = 90  # o colaborador não abre pedido de mais de 90 dias atrás
@@ -48,16 +40,16 @@ def overlapping(db: Session, user_id: int, start: date, end: date, exclude_id: i
     return list(db.execute(q).scalars())
 
 
-def validate_period(kind: str, start: date, end: date, minutes: int | None) -> str | None:
-    if kind not in ALL_KINDS:
-        return "Tipo de ausência inválido"
+def validate_period(reason: reasons.Reason | None, start: date, end: date, minutes: int | None) -> str | None:
+    if reason is None or not reason.active:
+        return "Motivo de ausência inválido ou desativado"
     if end < start:
         return "A data final é anterior à inicial"
     if (end - start).days + 1 > MAX_DAYS:
         return f"O período não pode passar de {MAX_DAYS} dias"
     if minutes is not None:
-        if kind not in PARTIAL_KINDS:
-            return "Só atestado e abono podem ser parciais (em horas)"
+        if not reason.partial:
+            return f"{reason.label} não pode ser lançado só em parte do dia"
         if start != end:
             return "Ausência parcial vale para um único dia"
         if not 1 <= minutes <= 12 * 60:
@@ -65,17 +57,18 @@ def validate_period(kind: str, start: date, end: date, minutes: int | None) -> s
     return None
 
 
-def can_view_detail(actor: User, absence: Absence) -> bool:
-    """Motivo e anexo de dado sensível: o dono e o RH/admin. Gestor e demais só veem o fato e o período."""
-    if absence.kind not in SENSITIVE_KINDS:
+def can_view_detail(actor: User, absence: Absence, cat: dict[str, reasons.Reason]) -> bool:
+    """Motivo e anexo de dado sensível (LGPD, art. 11): o dono e o RH/admin. Gestor e demais só veem o fato e o período."""
+    if not reasons.get(cat, absence.kind).sensitive:
         return True
     return actor.id == absence.user_id or perm.can(actor, "absences.register")
 
 
-def serialize(actor: User, a: Absence, owner_name: str | None = None) -> dict:
-    detail = can_view_detail(actor, a)
+def serialize(actor: User, a: Absence, cat: dict[str, reasons.Reason], owner_name: str | None = None) -> dict:
+    detail = can_view_detail(actor, a, cat)
+    reason = reasons.get(cat, a.kind)
     return {
-        "id": a.id, "user_id": a.user_id, "user_name": owner_name, "kind": a.kind, "kind_label": ABSENCE_LABEL[a.kind],
+        "id": a.id, "user_id": a.user_id, "user_name": owner_name, "kind": a.kind, "kind_label": reason.label, "paid": reason.paid,
         "start_date": a.start_date.isoformat(), "end_date": a.end_date.isoformat(), "minutes": a.minutes,
         "reason": a.reason if detail else None, "attachment_name": a.attachment_name if detail else None,
         "restricted": not detail, "status": a.status, "decided_by": a.decided_by, "decision_note": a.decision_note,

@@ -12,9 +12,8 @@ from ..db import get_db
 from ..deps import authorize_decision, client_ip, get_current_user, require, require_punch
 from ..models import Absence, Company, User
 from ..services import absences as svc
-from ..services import audit
+from ..services import audit, reasons
 from ..services.hourbank import today_local
-from ..services.mirror import ABSENCE_LABEL
 
 router = APIRouter(prefix="/absences", tags=["ausências"])
 
@@ -72,7 +71,9 @@ def create_absence(
     else:
         require_punch(actor)
 
-    problem = svc.validate_period(body.kind, body.start_date, body.end_date, body.minutes)
+    cat = reasons.catalog(db, company.id)
+    reason = cat.get(body.kind)
+    problem = svc.validate_period(reason, body.start_date, body.end_date, body.minutes)
     if problem:
         raise HTTPException(422, problem)
     today = today_local(company)
@@ -80,8 +81,8 @@ def create_absence(
         raise HTTPException(422, "A data final está longe demais no futuro")
 
     if not on_behalf:  # pedido do próprio colaborador
-        if body.kind not in svc.EMPLOYEE_KINDS:
-            raise HTTPException(403, "Este tipo de ausência é registrado pelo RH")
+        if not reason.employee:
+            raise HTTPException(403, f"{reason.label} é lançado pelo RH")
         if body.start_date < today - timedelta(days=svc.EMPLOYEE_LOOKBACK_DAYS):
             raise HTTPException(422, f"O pedido não pode ser de mais de {svc.EMPLOYEE_LOOKBACK_DAYS} dias atrás; procure o RH")
 
@@ -103,7 +104,7 @@ def create_absence(
         "user_id": target.id, "kind": body.kind, "start": str(body.start_date), "end": str(body.end_date),
         "status": absence.status})  # o motivo (dado de saúde) não vai para a trilha
     db.commit()
-    return svc.serialize(actor, absence, target.name)
+    return svc.serialize(actor, absence, cat, target.name)
 
 
 @router.get("")
@@ -123,8 +124,9 @@ def list_absences(
     rows = db.execute(q.order_by(Absence.start_date.desc(), Absence.id.desc()).limit(300)).all()
     owners = {u.id: u for u in db.execute(select(User).where(User.company_id == actor.company_id)).scalars()}
     out = []
+    cat = reasons.catalog(db, actor.company_id)
     for a, name in rows:
-        item = svc.serialize(actor, a, name)
+        item = svc.serialize(actor, a, cat, name)
         mode = perm.decision_mode(db, actor, owners[a.user_id]) if a.status == "pending" else None
         item["can_decide"], item["self_decision"] = mode is not None, mode == "self"
         out.append(item)
@@ -150,7 +152,7 @@ def decide(
     audit.log(db, actor, ("self_" if own else "") + ("approve" if body.approve else "reject"), "absence", a.id, ip=client_ip(request),
               before={"status": "pending"}, after={"status": a.status, "self_approval": own, "note": body.note if own else None})
     db.commit()
-    return svc.serialize(actor, a, owner.name)
+    return svc.serialize(actor, a, reasons.catalog(db, a.company_id), owner.name)
 
 
 @router.post("/{absence_id}/cancel")
@@ -169,12 +171,10 @@ def cancel(absence_id: int, request: Request, actor: User = Depends(get_current_
     a.status = "cancelled"
     audit.log(db, actor, "cancel", "absence", a.id, ip=client_ip(request), before={"status": before}, after={"status": "cancelled"})
     db.commit()
-    return svc.serialize(actor, a, db.get(User, a.user_id).name)
+    return svc.serialize(actor, a, reasons.catalog(db, a.company_id), db.get(User, a.user_id).name)
 
 
 # --- Lançamento em lote ------------------------------------------------------------
-BATCH_KINDS = ("abono", "ferias")
-
 
 @router.post("/batch")
 def create_batch(
@@ -186,9 +186,11 @@ def create_batch(
     os demais entram juntos, com o mesmo `batch_id`, para conferência e cancelamento do lote inteiro.
     """
     company = db.get(Company, actor.company_id)
-    if body.kind not in BATCH_KINDS:
-        raise HTTPException(422, "Em lote só se lança abono ou férias coletivas")
-    problem = svc.validate_period(body.kind, body.start_date, body.end_date, body.minutes)
+    cat = reasons.catalog(db, company.id)
+    reason = cat.get(body.kind)
+    if reason and reason.sensitive:
+        raise HTTPException(422, f"{reason.label} é individual (dado de saúde): não se lança em lote")
+    problem = svc.validate_period(reason, body.start_date, body.end_date, body.minutes)
     if problem:
         raise HTTPException(422, problem)
     if body.end_date > today_local(company) + timedelta(days=svc.MAX_DAYS):
@@ -209,7 +211,7 @@ def create_batch(
         elif clash := svc.overlapping(db, u.id, body.start_date, body.end_date):
             c = clash[0]
             skipped.append({"user_id": u.id, "name": u.name, "reason":
-                            f"Já tem {ABSENCE_LABEL[c.kind].lower()} de {c.start_date:%d/%m} a {c.end_date:%d/%m}"})
+                            f"Já tem {reasons.get(cat, c.kind).label.lower()} de {c.start_date:%d/%m} a {c.end_date:%d/%m}"})
         else:
             created.append(u)
 
@@ -241,10 +243,11 @@ def list_batches(actor: User = Depends(require("absences.register")), db: Sessio
         select(Absence).where(Absence.company_id == actor.company_id, Absence.batch_id.is_not(None)).order_by(Absence.id)
     ).scalars()
     names = {u.id: u.name for u in db.execute(select(User).where(User.company_id == actor.company_id)).scalars()}
+    cat = reasons.catalog(db, actor.company_id)
     batches: dict[str, dict] = {}
     for a in rows:
         b = batches.setdefault(a.batch_id, {
-            "batch_id": a.batch_id, "kind": a.kind, "kind_label": ABSENCE_LABEL[a.kind], "start_date": a.start_date.isoformat(),
+            "batch_id": a.batch_id, "kind": a.kind, "kind_label": reasons.get(cat, a.kind).label, "start_date": a.start_date.isoformat(),
             "end_date": a.end_date.isoformat(), "minutes": a.minutes, "reason": a.reason, "created_by": names.get(a.created_by),
             "created_at": a.created_at.isoformat(timespec="seconds"), "active": [], "cancelled": 0,
         })

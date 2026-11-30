@@ -1,14 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
+import { UNPAID_NOTE, type Reason } from "../reasons";
 import type { Absence, User } from "../types";
 import { fmtMinutes } from "../util";
 
 /** Peças de "ausência": o formulário (pedido pessoal ou registro pelo RH), o período e os rótulos. */
 
-export const EMPLOYEE_KINDS: [string, string][] = [["atestado_medico", "Atestado médico"], ["abono", "Abono de falta"]];
-export const HR_KINDS: [string, string][] = [
-  ...EMPLOYEE_KINDS, ["ferias", "Férias"], ["licenca", "Licença"], ["afastamento_inss", "Afastamento INSS"],
-];
 export const ABS_STATUS: Record<string, string> = { pending: "Pendente", approved: "Aprovada", rejected: "Rejeitada", cancelled: "Cancelada" };
 const br = (iso: string) => iso.split("-").reverse().join("/");
 
@@ -18,10 +15,12 @@ export function absencePeriod(a: Absence): string {
 }
 
 export function AbsenceForm(props: {
-  kinds: [string, string][]; today: string; people?: User[]; note: string; submitLabel?: string;
+  reasons: Reason[]; today: string; people?: User[]; note: string; submitLabel?: string;
   onDone: () => void; onFail: (t: string) => void;
 }) {
-  const [kind, setKind] = useState(props.kinds[0][0]);
+  const [picked, setKind] = useState("");
+  const kind = props.reasons.some((r) => r.code === picked) ? picked : props.reasons[0]?.code ?? "";
+  const reasonOf = props.reasons.find((r) => r.code === kind);
   const [who, setWho] = useState("");
   const [start, setStart] = useState(props.today);
   const [end, setEnd] = useState(props.today);
@@ -32,7 +31,7 @@ export function AbsenceForm(props: {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const canPartial = ["atestado_medico", "abono"].includes(kind) && start === end;
+  const canPartial = !!reasonOf?.partial && start === end;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -66,16 +65,16 @@ export function AbsenceForm(props: {
           </select>
         </label>
       )}
-      {props.kinds.length <= 2 ? (
+      {props.reasons.length <= 2 ? (
         <div className="seg" role="group" aria-label="Tipo de ausência">
-          {props.kinds.map(([v, l]) => (
-            <button type="button" key={v} className={kind === v ? "on" : ""} aria-pressed={kind === v} onClick={() => setKind(v)}>{l}</button>
+          {props.reasons.map((r) => (
+            <button type="button" key={r.code} className={kind === r.code ? "on" : ""} aria-pressed={kind === r.code} onClick={() => setKind(r.code)}>{r.label}</button>
           ))}
         </div>
       ) : (
         <label>Tipo
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            {props.kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {props.reasons.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
           </select>
         </label>
       )}
@@ -95,9 +94,10 @@ export function AbsenceForm(props: {
           <label>Minutos<input type="number" min="0" max="59" value={mins} onChange={(e) => setMins(e.target.value)} /></label>
         </div>
       )}
+      {reasonOf && !reasonOf.paid && <p className="alert warn small">{UNPAID_NOTE}</p>}
       <label>Motivo<textarea required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
       <p className="muted small">{props.note}</p>
-      <button className="primary" style={{ width: "100%" }} disabled={busy}>{busy ? "Enviando…" : props.submitLabel ?? "Enviar pedido"}</button>
+      <button className="primary" style={{ width: "100%" }} disabled={busy || !kind}>{busy ? "Enviando…" : props.submitLabel ?? "Enviar pedido"}</button>
     </form>
   );
 }

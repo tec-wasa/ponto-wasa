@@ -391,7 +391,7 @@ export const TOPICS: Topic[] = [
       {
         h: "Atestado médico ou abono de falta",
         steps: [
-          "Escolha **Atestado ou abono** e depois **Atestado médico** ou **Abono de falta**.",
+          "Escolha **Ausência** e depois o tipo (Atestado médico, Abono ou outro motivo que a empresa liberou para pedido).",
           "Informe **De** e **Até**. Se for um dia só, escolha **Dia inteiro** ou **Parte do dia** (com as horas e os minutos).",
           "Em **Motivo**, explique brevemente. **Não informe diagnóstico nem CID.**",
           "Toque em **Enviar pedido** e entregue o documento original a quem cuida do pessoal na empresa.",
@@ -790,14 +790,14 @@ export const TOPICS: Topic[] = [
     who: "Gestor, RH e Administração",
     need: ["team.view"],
     where: { path: "/gestao/ausencias", label: "Ausências" },
-    summary: "Ver as ausências da equipe ou da empresa, registrar férias, licenças e afastamentos em nome de alguém e lançar abono ou férias coletivas para várias pessoas.",
+    summary: "Ver as ausências da equipe ou da empresa, registrar férias, licenças e afastamentos em nome de alguém, lançar a mesma ausência para várias pessoas e cadastrar os motivos de ausência.",
     blocks: [
       {
         h: "Registrar (RH e Administração)",
         steps: [
           "Gestão > **Ausências** > **Registrar ausência de um colaborador**.",
-          "Escolha o **Colaborador** e o **Tipo**: Atestado médico, Abono de falta, Férias, Licença ou Afastamento INSS.",
-          "Informe **De** e **Até** (para um dia só, pode escolher Parte do dia em atestado e abono).",
+          "Escolha o **Colaborador** e o **Tipo**: Atestado médico, Abono, Férias, Licença, Afastamento INSS ou um motivo da empresa.",
+          "Informe **De** e **Até** (para um dia só, pode escolher Parte do dia nos motivos que aceitam).",
           "Escreva o **Motivo** (sem diagnóstico nem CID) e toque em **Registrar**. A ausência registrada pelo RH já entra aprovada.",
         ],
       },
@@ -805,7 +805,7 @@ export const TOPICS: Topic[] = [
         h: "Para várias pessoas de uma vez (em lote)",
         steps: [
           "Gestão > **Ausências** > **Lançar para várias pessoas (em lote)**. Serve para ponte de feriado, recesso, queda de energia ou férias coletivas.",
-          "Escolha **Abono** ou **Férias coletivas**, o período (**De** e **Até**) e, no abono de um dia só, se é o **Dia inteiro** ou **Parte do dia**.",
+          "Escolha o **Tipo** (abono, férias coletivas ou outro motivo que não seja dado de saúde), o período (**De** e **Até**) e, num dia só, se é o **Dia inteiro** ou **Parte do dia**.",
           "Escolha um motivo pronto ou escreva o seu.",
           "Marque as pessoas: uma a uma, **Todas** ou por cargo (**+ cargo**). A busca pelo nome ajuda em equipes grandes.",
           "Toque em **Conferir**. Nada é gravado ainda: aparece quantas pessoas recebem e quem fica de fora, com o motivo (ex.: já tem atestado no período).",
@@ -820,6 +820,23 @@ export const TOPICS: Topic[] = [
           "A lista mostra as ausências com a situação. Pedidos pendentes têm o atalho **Abrir Aprovações**.",
           "Para cancelar uma ausência, toque em **Cancelar** > **Confirmar cancelamento**.",
           "Nos dias justificados ninguém leva falta: o dia aparece como Justificado no espelho.",
+        ],
+      },
+      {
+        h: "Motivos de ausência (RH e Administração)",
+        steps: [
+          "Gestão > **Ausências** > **Motivos de ausência**. Aparecem os motivos do sistema e os da empresa, com o que cada um faz.",
+          "Toque em **Novo motivo** (ex.: “Falta justificada não abonada”, “Day off”, “Atestado de acompanhamento”) ou em **Editar** num motivo existente.",
+          "Marque o que vale: **Abona**, **Colaborador pode pedir**, **Aceita parte do dia**, **Dado de saúde** e **Entra no absenteísmo**. Toque em **Salvar**.",
+        ],
+      },
+      {
+        list: [
+          "**Abona**: a jornada do dia deixa de ser exigida. **Sem abono**, o dia fica justificado (não é falta nem inconsistência), mas as horas saem do saldo e o dia vai para a folha como falta, sem perder o DSR.",
+          "**Colaborador pode pedir**: o motivo aparece em Solicitações e vai para aprovação. Sem isso, só o RH lança.",
+          "**Dado de saúde**: o motivo escrito e o anexo ficam só para a pessoa e o RH; o gestor vê só o período. Não se lança em lote.",
+          "Em atestado, férias, abono e afastamento, o que a lei define fica travado (por exemplo, atestado sempre abona e é dado de saúde).",
+          "Motivo não se apaga: **desative** quando não for mais usar. Se o motivo já foi usado num mês fechado, o **Abona** não muda mais; crie outro motivo.",
         ],
       },
     ],
@@ -850,8 +867,8 @@ export const TOPICS: Topic[] = [
         list: [
           "**Horas extras** por percentual, conforme as faixas em Empresa > Configurações. Só de quem não usa banco de horas.",
           "**Adicional noturno**: as horas entre 22h e 5h, já com a hora noturna reduzida (52min30s valem 1 h). Quem cumpre todo o período das 22h às 5h e continua trabalhando tem as horas depois das 5h também como noturnas (Súmula 60 do TST); na 12x36 essa prorrogação é considerada compensada (CLT art. 59-A), salvo se a escala marcar o pagamento.",
-          "**Faltas**: dias de trabalho sem marcação nem justificativa. Na Domínio, as datas vão logo abaixo da verba de faltas.",
-          "**DSR perdido**: o domingo da semana em que houve falta sem justificativa.",
+          "**Faltas**: dias de trabalho sem marcação nem justificativa e dias justificados por um motivo que não abona. Na Domínio, as datas vão logo abaixo da verba de faltas.",
+          "**DSR perdido**: o domingo da semana em que houve falta sem justificativa (a falta justificada sem abono não tira o DSR).",
           "**Atrasos e saídas antecipadas**: as horas a menos nos dias trabalhados. Só de quem não usa banco de horas.",
         ],
       },

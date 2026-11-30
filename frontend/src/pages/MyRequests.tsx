@@ -4,7 +4,8 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import type { Absence, Adjustment, Punch } from "../types";
 import { todayLocal } from "../util";
-import { ABS_STATUS, AbsenceForm, EMPLOYEE_KINDS, absencePeriod } from "./Absences";
+import { useReasons } from "../reasons";
+import { ABS_STATUS, AbsenceForm, absencePeriod } from "./Absences";
 import { ADJ_STATUS, AdjustmentForm, describeAdjustment } from "./Adjustments";
 
 type Row = { key: string; when: number; title: string; detail: string; status: string; statusLabel: string; absence?: Absence };
@@ -12,6 +13,7 @@ type Row = { key: string; when: number; title: string; detail: string; status: s
 /** Meu ponto > Solicitações: pedir correção de marcação ou justificar ausência, e acompanhar os pedidos. */
 export default function MyRequests() {
   const { company } = useAuth();
+  const { reasons } = useReasons();
   const tz = company!.timezone;
   const [params] = useSearchParams();
   const [what, setWhat] = useState<"ajuste" | "ausencia">(params.get("tipo") === "ausencia" ? "ausencia" : "ajuste");
@@ -67,12 +69,12 @@ export default function MyRequests() {
         <h2 id="h-novo" className="section-title">Novo pedido</h2>
         <div className="seg" role="group" aria-label="Tipo de pedido">
           <button type="button" className={what === "ajuste" ? "on" : ""} aria-pressed={what === "ajuste"} onClick={() => setWhat("ajuste")}>Corrigir marcação</button>
-          <button type="button" className={what === "ausencia" ? "on" : ""} aria-pressed={what === "ausencia"} onClick={() => setWhat("ausencia")}>Atestado ou abono</button>
+          <button type="button" className={what === "ausencia" ? "on" : ""} aria-pressed={what === "ausencia"} onClick={() => setWhat("ausencia")}>Ausência</button>
         </div>
         {what === "ajuste" ? (
           <AdjustmentForm tz={tz} punches={punches} initialDate={params.get("data") ?? undefined} onDone={sent} onFail={fail} />
         ) : (
-          <AbsenceForm kinds={EMPLOYEE_KINDS} today={todayLocal(tz)} onDone={sent} onFail={fail}
+          <AbsenceForm reasons={reasons.filter((r) => r.active && r.employee)} today={todayLocal(tz)} onDone={sent} onFail={fail}
             note="Não informe diagnóstico nem CID. Entregue o comprovante original a quem cuida do pessoal na empresa." />
         )}
       </section>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { UNPAID_NOTE, type Reason } from "../reasons";
 import type { User } from "../types";
 import { fmtDateTimeMin, fmtMinutes, todayLocal } from "../util";
 
@@ -14,14 +15,13 @@ interface Batch {
   created_by: string | null; created_at: string; active: { absence_id: number; user_id: number; name: string }[]; cancelled: number;
 }
 
-const KINDS: [string, string][] = [["abono", "Abono"], ["ferias", "Férias coletivas"]];
 const REASONS = ["Ponte de feriado", "Recesso de fim de ano", "Queda de energia", "Falta de internet no escritório", "Dispensa da empresa"];
 const br = (iso: string) => iso.split("-").reverse().join("/");
 const period = (b: { start_date: string; end_date: string; minutes: number | null }) =>
   (b.start_date === b.end_date ? br(b.start_date) : `${br(b.start_date)} a ${br(b.end_date)}`) + (b.minutes ? ` (${fmtMinutes(b.minutes)})` : "");
 
-export default function AbsenceBatch({ people, onChanged, onMsg }: {
-  people: User[]; onChanged: () => void; onMsg: (m: { type: "ok" | "error"; text: string }) => void;
+export default function AbsenceBatch({ people, reasons, onChanged, onMsg }: {
+  people: User[]; reasons: Reason[]; onChanged: () => void; onMsg: (m: { type: "ok" | "error"; text: string }) => void;
 }) {
   const { company } = useAuth();
   const tz = company!.timezone;
@@ -45,7 +45,8 @@ export default function AbsenceBatch({ people, onChanged, onMsg }: {
   }, []);
   useEffect(() => { void loadBatches(); }, [loadBatches]);
 
-  const canPartial = kind === "abono" && start === end;
+  const reasonOf = reasons.find((r) => r.code === kind);
+  const canPartial = !!reasonOf?.partial && start === end;
   const titles = useMemo(() => [...new Set(people.map((p) => p.job_title).filter(Boolean) as string[])].sort(), [people]);
   const shown = people.filter((p) => !search || p.name.toLowerCase().includes(search.toLowerCase()));
   const body = () => ({
@@ -113,11 +114,12 @@ export default function AbsenceBatch({ people, onChanged, onMsg }: {
           <p className="muted small" style={{ marginTop: 0 }}>
             Ponte de feriado, recesso, queda de energia ou férias coletivas: a mesma ausência, já aprovada, para todos os escolhidos.
           </p>
-          <div className="seg" role="group" aria-label="Tipo">
-            {KINDS.map(([v, l]) => (
-              <button type="button" key={v} className={kind === v ? "on" : ""} aria-pressed={kind === v} onClick={() => setKind(v)}>{l}</button>
-            ))}
-          </div>
+          <label>Tipo
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              {reasons.map((r) => <option key={r.code} value={r.code}>{r.code === "ferias" ? "Férias coletivas" : r.label}</option>)}
+            </select>
+          </label>
+          {reasonOf && !reasonOf.paid && <p className="alert warn small">{UNPAID_NOTE}</p>}
           <div className="grid2 keep">
             <label>De<input type="date" required value={start} onChange={(e) => { setStart(e.target.value); if (e.target.value > end) setEnd(e.target.value); }} /></label>
             <label>Até<input type="date" required value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></label>
@@ -171,7 +173,7 @@ export default function AbsenceBatch({ people, onChanged, onMsg }: {
         {preview && (
           <div className="card" role="status" style={{ marginTop: 8 }}>
             <p style={{ marginTop: 0 }}>
-              <b>{preview.created.length}</b> pessoa(s) recebem {KINDS.find(([v]) => v === kind)?.[1].toLowerCase()} em{" "}
+              <b>{preview.created.length}</b> pessoa(s) recebem {(kind === "ferias" ? "férias coletivas" : reasonOf?.label ?? "").toLowerCase()} em{" "}
               {period({ start_date: start, end_date: end, minutes: partial && canPartial ? Number(hours) * 60 + Number(mins) : null })}.
             </p>
             {preview.skipped.length > 0 && (

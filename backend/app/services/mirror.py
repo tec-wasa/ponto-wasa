@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Absence, Adjustment, Company, Punch, Schedule, User
-from . import workday
+from . import reasons, workday
 from .holidays import company_holidays
 from .timecalc import DayResult, Justification, ScheduleRule, compute_month
 
@@ -39,10 +39,6 @@ def user_marks(db: Session, user: User, lo: datetime, hi: datetime) -> tuple[lis
     return punches, inclusions, voided
 
 
-ABSENCE_LABEL = {
-    "atestado_medico": "Atestado médico", "abono": "Abono", "ferias": "Férias", "licenca": "Licença",
-    "afastamento_inss": "Afastamento INSS",
-}
 
 
 def justifications(db: Session, user: User, first: date, last: date) -> dict[date, Justification]:
@@ -53,12 +49,14 @@ def justifications(db: Session, user: User, first: date, last: date) -> dict[dat
         ).order_by(Absence.id)
     ).scalars()
     out: dict[date, Justification] = {}
+    cat = reasons.catalog(db, user.company_id)
     for a in rows:
+        reason = reasons.get(cat, a.kind)
         d = max(a.start_date, first)
         while d <= min(a.end_date, last):
             current = out.get(d)
             if current is None or (a.minutes is None and current.minutes is not None):
-                out[d] = Justification(ABSENCE_LABEL[a.kind], a.minutes)
+                out[d] = Justification(reason.label, a.minutes, reason.paid)
             d += timedelta(days=1)
     return out
 

@@ -12,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Absence, Adjustment, AuditLog, Company, Punch, User
+from . import reasons
 from .inconsistencies import KINDS
-from .mirror import ABSENCE_LABEL
 
 MARK = {"entrada": "a entrada", "inicio_intervalo": "o intervalo", "fim_intervalo": "o retorno do intervalo", "saida": "a saída"}
 
@@ -38,8 +38,8 @@ def _adjustment_text(action: str, adj: Adjustment, mark: str) -> str | None:
     return None
 
 
-def _absence_text(action: str, a: Absence, after: dict | None) -> str | None:
-    label = ABSENCE_LABEL.get(a.kind, a.kind).lower()
+def _absence_text(action: str, a: Absence, after: dict | None, label: str) -> str | None:
+    label = label.lower()
     if a.minutes:
         label += f" de {a.minutes // 60}h{a.minutes % 60:02d}"
     if a.start_date != a.end_date:
@@ -109,10 +109,11 @@ def month_history(db: Session, company: Company, target: User, adjustments: list
     absences = {str(a.id): a for a in db.execute(select(Absence).where(
         Absence.user_id == target.id, Absence.start_date <= last, Absence.end_date >= first)).scalars()}
     if absences:
+        cat = reasons.catalog(db, company.id)
         for row in db.execute(select(AuditLog).where(AuditLog.company_id == company.id, AuditLog.entity == "absence",
                                                      AuditLog.entity_id.in_(list(absences))).order_by(AuditLog.id)).scalars():
             a = absences[row.entity_id]
-            text = _absence_text(row.action, a, row.after)
+            text = _absence_text(row.action, a, row.after, reasons.get(cat, a.kind).label)
             if not text:
                 continue
             note = (row.after or {}).get("note")

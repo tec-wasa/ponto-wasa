@@ -149,7 +149,8 @@ def person_events(user: User, company: Company, days: list[DayResult], paid_bank
     for pct, m in (paid_bank or {}).items():
         pe.minutes[f"he_{pct}"] = pe.minutes.get(f"he_{pct}", 0) + m
     pe.minutes["noturno"] = night_reduced(sum(d.night_minutes for d in days))
-    pe.falta_dates = [d.date for d in days if d.status == "falta"]
+    # falta sem justificativa e dia justificado sem abono (este não tira o DSR: a ausência foi justificada)
+    pe.falta_dates = [d.date for d in days if d.status == "falta" or (d.status == "justificada" and d.unpaid)]
     pe.dsr_dates = lost_dsr(days)
     pe.incomplete = sum(1 for d in days if d.status == "incompleto")
     pe.days["faltas"] = len(pe.falta_dates)

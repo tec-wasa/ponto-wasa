@@ -242,7 +242,7 @@ class Absence(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    kind: Mapped[str] = mapped_column(String(20))  # atestado_medico|abono|ferias|licenca|afastamento_inss
+    kind: Mapped[str] = mapped_column(String(20))  # código do motivo: atestado_medico|abono|ferias|licenca|afastamento_inss|motivo_<n>
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
     minutes: Mapped[int | None] = mapped_column(Integer, default=None)  # justificativa parcial (um dia); vazio = dia inteiro
@@ -254,6 +254,25 @@ class Absence(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     decision_note: Mapped[str | None] = mapped_column(Text, default=None)
     batch_id: Mapped[str | None] = mapped_column(String(32), index=True, default=None)  # lançamento em lote (várias pessoas)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AbsenceReason(Base):
+    """Motivo de ausência da empresa (ver services/reasons.py): os do sistema, quando a empresa os edita, e os próprios.
+
+    `Absence.kind` guarda o `code`. Nunca é apagado: desativar tira das listas e mantém o histórico."""
+    __tablename__ = "absence_reasons"
+    __table_args__ = (UniqueConstraint("company_id", "code"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    code: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str] = mapped_column(String(60))
+    paid: Mapped[bool] = mapped_column(Boolean, default=True)  # abona a jornada do dia
+    absenteeism: Mapped[bool] = mapped_column(Boolean, default=False)  # entra no índice de absenteísmo
+    employee: Mapped[bool] = mapped_column(Boolean, default=False)  # o colaborador pode pedir
+    partial: Mapped[bool] = mapped_column(Boolean, default=False)  # aceita parte de um dia
+    sensitive: Mapped[bool] = mapped_column(Boolean, default=False)  # dado de saúde (LGPD)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

@@ -35,5 +35,6 @@ GRANT DELETE ON users, schedules, kiosks, kiosk_tickets TO ponto_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON holidays TO ponto_app;  -- feriados estaduais/municipais da empresa
 GRANT SELECT, INSERT, DELETE ON inconsistency_resolutions TO ponto_app;  -- "resolvido" das inconsistências (reabrir apaga)
 GRANT SELECT, INSERT, UPDATE ON mirror_signatures TO ponto_app;  -- assinatura da folha pelo colaborador (sem DELETE: a evidência fica)
+GRANT SELECT, INSERT, UPDATE ON absence_reasons TO ponto_app;  -- motivos de ausência (desativar, nunca apagar: as ausências apontam para eles)
 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ponto_app;

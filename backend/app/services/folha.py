@@ -94,7 +94,7 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
         j = just.get(d.date)
         contract = rule.daily(d.date.weekday()) if rule.works(d.date) and (not d.holiday or rule.holidays_worked) else 0
         abono = 0
-        if j and d.status not in ("anterior", "futuro"):
+        if j and j.paid and d.status not in ("anterior", "futuro"):
             abono = contract if j.minutes is None else min(j.minutes, contract)
         expected = d.expected + abono if d.status not in ("anterior", "futuro", "folga", "feriado") else 0
         times = []
@@ -107,7 +107,7 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
         elif d.status == "feriado":
             pontos = f"Feriado - {d.holiday}"
         elif d.status == "justificada":
-            pontos = d.justification or "Ausência justificada"
+            pontos = (d.justification or "Ausência justificada") + (" (sem abono)" if d.unpaid else "")
         elif d.status == "falta":
             pontos = "Falta"
         elif d.status in ("futuro", "anterior"):

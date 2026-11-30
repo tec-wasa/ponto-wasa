@@ -13,8 +13,8 @@ from ..deps import authorize_decision, client_ip, get_current_user, require, req
 from ..models import Absence, Adjustment, AuditLog, Closing, Company, Kiosk, Punch, User
 from ..schemas import AdjustmentIn, AdjustmentOut, DecisionIn
 from ..services import absences as absence_svc
-from ..services import audit, dayhistory, photos, signatures
-from ..services.mirror import ABSENCE_LABEL, month_days, summarize
+from ..services import audit, dayhistory, photos, reasons, signatures
+from ..services.mirror import month_days, summarize
 from ..services.punching import ALL_KINDS, KIND_LABEL, month_is_closed, month_of
 
 router = APIRouter(tags=["fluxo"])
@@ -232,12 +232,13 @@ def treatment(month: str, user_id: int, actor: User = Depends(require("team.view
         day.sort(key=lambda m: m["at"])
 
     absences: dict[str, list] = {}
+    cat = reasons.catalog(db, company.id)
     first, last = datetime(year, mon, 1).date(), (hi - timedelta(days=2)).date()
     for a in db.execute(select(Absence).where(Absence.user_id == target.id, Absence.status.in_(("approved", "pending")),
                                               Absence.start_date <= last, Absence.end_date >= first)).scalars():
         d = max(a.start_date, first)
         while d <= min(a.end_date, last):
-            absences.setdefault(d.isoformat(), []).append({"absence_id": a.id, "label": ABSENCE_LABEL[a.kind], "status": a.status,
+            absences.setdefault(d.isoformat(), []).append({"absence_id": a.id, "label": reasons.get(cat, a.kind).label, "status": a.status,
                                                            "minutes": a.minutes})
             d += timedelta(days=1)
 
