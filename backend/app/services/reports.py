@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .. import permissions as perm
 from ..models import Absence, AuditLog, Company, Kiosk, Punch, User, utcnow
 from . import absences as absences_svc
-from . import hourbank, mirror, overtime, panel, reasons
+from . import absenteeism, hourbank, mirror, overtime, panel, reasons
 from .layout import latin1_safe
 from .pdf import NEXT_LINE, _br_date, _fmt_cpf, _hm, _new_pdf
 from .punching import KIND_LABEL
@@ -89,6 +89,24 @@ def overtime_report(db: Session, company: Company, actor: User, year: int, month
             "by_percent": {p: sum(r["by_percent"][p] for r in rows) for p in percents},
             "by_type": {t: sum(r["by_type"][t] for r in rows) for t in overtime.DAY_TYPES},
         },
+    }
+
+
+def absenteeism_report(db: Session, company: Company, actor: User, year: int, month: int) -> dict:
+    """Índice de absenteísmo do mês por pessoa e da equipe/empresa (ver services/absenteeism.py)."""
+    zone = ZoneInfo(company.timezone)
+    rows, total = [], absenteeism.Absenteeism()
+    for u in scope(db, actor):
+        a = absenteeism.of_days(mirror.month_days(db, u, company, year, month))
+        if not a.planned:
+            continue  # sem jornada prevista no mês (admitido depois, só folgas): fora do índice
+        total += a
+        rows.append({"name": u.name, "cpf": u.cpf, "job_title": u.job_title or "", **a.as_dict()})
+    counted = [r.label for r in reasons.catalog(db, company.id).values() if r.absenteeism and r.active]
+    return {
+        "title": "Absenteísmo", "month": f"{year:04d}-{month:02d}", "company": company.name, "cnpj": company.cnpj,
+        "issued_at": utcnow().replace(tzinfo=ZoneInfo("UTC")).astimezone(zone).strftime("%d/%m/%Y %H:%M"),
+        "rows": rows, "totals": total.as_dict(), "counted_reasons": counted,
     }
 
 
@@ -290,6 +308,20 @@ def overtime_csv(d: dict) -> bytes:
     return to_csv(head, rows)
 
 
+def _pct(value: float | None) -> str:
+    return "" if value is None else f"{value:.1f}".replace(".", ",") + "%"
+
+
+def absenteeism_csv(d: dict) -> bytes:
+    head = ["Nome", "CPF", "Cargo", "Horas previstas (min)", "Faltas (min)", "Ausências que contam (min)",
+            "Atrasos e saídas antecipadas (min)", "Horas perdidas (min)", "Horas perdidas (h:mm)", "Absenteísmo (%)"]
+    rows = [[r["name"], _fmt_cpf(r["cpf"]), r["job_title"], r["planned"], r["faltas"], r["justified"], r["late"], r["lost"],
+             _hm(r["lost"]), _pct(r["index"])] for r in d["rows"]]
+    t = d["totals"]
+    rows.append(["Totais", "", "", t["planned"], t["faltas"], t["justified"], t["late"], t["lost"], _hm(t["lost"]), _pct(t["index"])])
+    return to_csv(head, rows)
+
+
 def bank_csv(d: dict) -> bytes:
     head = ["Nome", "CPF", "Saldo (min)", "Saldo (h:mm)", "Limite (min)", "Em risco de vencer (min)", "Alertas"]
     rows = [[r["name"], _fmt_cpf(r["cpf"]), r["balance"], _hm(r["balance"]), "" if r["limit"] is None else r["limit"], r["at_risk"], " | ".join(r["alerts"])]
@@ -379,6 +411,21 @@ def overtime_pdf(d: dict) -> bytes:
         bank = " Usam banco de horas (crédito do mês, não pago): " + "; ".join(f"{r['name']} {_hm(r['credit'])}" for r in d["bank_rows"]) + "."
     note = ("Hora extra = saldo positivo do dia no Espelho de Ponto (com a tolerância), dividida pelas faixas da empresa: "
             + rule_text(d["rule"]) + ". Minutos noturnos à parte (adicional noturno)." + bank)
+    return _table_pdf(d, f"Competência {m}/{y}", heads, widths, rows, totals, note)
+
+
+def absenteeism_pdf(d: dict) -> bytes:
+    y, m = d["month"].split("-")
+    heads = ("Nome", "CPF", "Previstas", "Faltas", "Ausências", "Atrasos", "Perdidas", "Absenteísmo")
+    widths = (75, 30, 28, 28, 28, 28, 28, 32)
+    rows = [(r["name"], _fmt_cpf(r["cpf"]), _hm(r["planned"]), _hm(r["faltas"]), _hm(r["justified"]), _hm(r["late"]),
+             _hm(r["lost"]), _pct(r["index"])) for r in d["rows"]]
+    t = d["totals"]
+    totals = ("Totais", "", _hm(t["planned"]), _hm(t["faltas"]), _hm(t["justified"]), _hm(t["late"]), _hm(t["lost"]), _pct(t["index"]))
+    counted = ", ".join(d["counted_reasons"]) or "nenhum"
+    note = ("Absenteísmo = horas perdidas ÷ horas previstas pela escala (dias de trabalho já passados). Horas perdidas: faltas sem "
+            "justificativa, atrasos e saídas antecipadas além da tolerância e ausências dos motivos marcados para entrar no índice "
+            f"(hoje: {counted}). Os motivos são configurados em Gestão > Ausências > Motivos de ausência.")
     return _table_pdf(d, f"Competência {m}/{y}", heads, widths, rows, totals, note)
 
 

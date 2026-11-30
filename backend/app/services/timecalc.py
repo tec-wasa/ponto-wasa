@@ -53,6 +53,7 @@ class Justification:
     label: str
     minutes: int | None = None
     paid: bool = True  # abona a jornada; sem abono o dia fica justificado, mas as horas continuam devidas
+    absenteeism: bool = False  # o motivo conta no índice de absenteísmo
 
 
 @dataclass
@@ -111,6 +112,8 @@ class DayResult:
     working: bool = False  # dia de trabalho previsto, já considerando feriado
     break_indemnified: bool = False
     unpaid: bool = False  # justificado sem abono (as horas do dia continuam devidas)
+    planned: int = 0  # jornada do dia pela escala, antes de qualquer justificativa (base do absenteísmo)
+    absent_justified: int = 0  # minutos justificados por motivo que conta no absenteísmo
 
 
 def compute_month(
@@ -197,17 +200,21 @@ def compute_month(
     for d, res in days.items():
         res.holiday = (holidays or {}).get(d)
         working = rule.works(d) and (not res.holiday or rule.holidays_worked)
-        res.expected = rule.daily(d.weekday()) if working else 0
+        res.expected = res.planned = rule.daily(d.weekday()) if working else 0
         res.cyclic, res.working, res.break_indemnified = rule.cycle is not None, working, rule.break_indemnified
         day_pairs = pairs.get(d, [])
         just = (justified or {}).get(d)
         if just and working:
             if not just.paid:  # justificado sem abono: anota o motivo, mas a jornada continua devida
                 res.justification, res.unpaid = just.label, True
+                if just.minutes is None and just.absenteeism:  # parcial sem abono já aparece como atraso
+                    res.absent_justified = res.planned
             elif just.minutes is None:
                 res.justification, res.expected = just.label, 0
+                res.absent_justified = res.planned if just.absenteeism else 0
             elif any(when.date() == d for when, _ in local):  # parcial só vale se houve marcações no dia
                 res.justification, res.expected = just.label, max(0, res.expected - just.minutes)
+                res.absent_justified = res.planned - res.expected if just.absenteeism else 0
         res.worked = sum(int((b - a).total_seconds() // 60) for a, b in day_pairs)
         res.night_minutes = sum(night_overlap_minutes(a, b) for a, b in day_pairs)
         if rule.night_extension:

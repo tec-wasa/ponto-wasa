@@ -280,6 +280,7 @@ export interface ImportResult {
 }
 
 export interface MonthPerson {
+  absenteeism?: number | null;
   user_id: number;
   name: string;
   job_title: string | null;
@@ -300,7 +301,11 @@ export interface MonthOverview {
   month: string;
   closed: boolean;
   people_count: number;
-  totals: { worked: number; expected: number; balance: number; extra: number; debit: number; absences: number; incomplete: number; justified: number; late_days: number };
+  totals: {
+    worked: number; expected: number; balance: number; extra: number; debit: number; absences: number; incomplete: number; justified: number; late_days: number;
+    /** Horas perdidas ÷ horas previstas (faltas, atrasos e ausências cujo motivo conta). `index` em %, ou null sem horas previstas. */
+    absenteeism?: { planned: number; faltas: number; justified: number; late: number; lost: number; index: number | null };
+  };
   pending: { adjustments: number; absences: number };
   /** O que falta para fechar o mês (só deste mês e do escopo). `blocking` impede o fechamento. */
   closing?: {

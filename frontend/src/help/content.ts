@@ -517,7 +517,7 @@ export const TOPICS: Topic[] = [
         h: "Indicadores do mês",
         list: [
           "Use **‹ ›** para trocar o mês. A etiqueta **Fechado** indica mês já fechado.",
-          "**Horas trabalhadas** (e previstas até hoje), **Horas extras** (e débitos), **Faltas**, **Atrasos** (dias com entrada depois da tolerância de 5 minutos), **A tratar** (dias com saída não registrada), **Aprovações** pendentes e **Banco de horas**.",
+          "**Horas trabalhadas** (e previstas até hoje), **Horas extras** (e débitos), **Faltas**, **Atrasos** (dias com entrada depois da tolerância de 5 minutos), **Absenteísmo** (horas perdidas ÷ horas previstas até hoje), **A tratar** (dias com saída não registrada), **Aprovações** pendentes e **Banco de horas**.",
           "Os quadros em vermelho pedem ação. Toque em **Faltas** ou **A tratar** para ir ao Tratamento, e em **Aprovações** para decidir os pedidos.",
         ],
       },
@@ -535,7 +535,7 @@ export const TOPICS: Topic[] = [
       },
       {
         h: "Por pessoa",
-        text: "Escolha **Saldo**, **Faltas** ou **Atrasos** para ordenar. Toque numa pessoa para abrir o Tratamento dela no mesmo mês.",
+        text: "Escolha **Saldo**, **Faltas**, **Atrasos** ou **Absenteísmo** para ordenar. Toque numa pessoa para abrir o Tratamento dela no mesmo mês.",
       },
       {
         h: "Agora",
@@ -891,6 +891,7 @@ export const TOPICS: Topic[] = [
           "**Fechamento mensal**: escolha o mês. Horas trabalhadas, saldo, faltas, dias justificados e banco de horas de cada pessoa.",
           "**Horas extras**: escolha o mês. As horas extras pagas de cada pessoa, separadas por percentual (50 %, 100 %…) e por tipo de dia, mais os minutos noturnos. Quem usa banco de horas aparece à parte, com o crédito do mês (não pago).",
           "**Banco de horas**: a posição de hoje (saldo, limite e horas em risco de vencer).",
+          "**Absenteísmo**: escolha o mês. Para cada pessoa e no total: horas previstas pela escala, faltas, ausências que contam, atrasos e saídas antecipadas, horas perdidas e o índice (horas perdidas ÷ previstas). Quais ausências contam é definido em cada motivo, em Gestão > Ausências > Motivos de ausência (por padrão, só o atestado médico).",
           "**Ausências justificadas**: período e situação (todas, aprovadas, pendentes, rejeitadas, canceladas). Motivos de saúde só aparecem para o RH.",
           "**Batidas por origem**: cada marcação do período, com a origem (aplicativo ou Central) e a distância ao posto.",
           "**Divergências da Central** (RH e Administração): batidas fora do posto ou sem localização, falhas de identificação e aparelhos sem sinal.",

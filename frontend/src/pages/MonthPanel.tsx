@@ -62,6 +62,10 @@ export default function MonthPanel() {
             <Kpi label="Faltas" value={String(t.absences)} sub={t.justified ? `${t.justified} dia(s) justificado(s)` : "dias sem marcação"}
               alert={t.absences > 0} to={treat} />
             <Kpi label="Atrasos" value={String(t.late_days)} sub="dias com entrada após a tolerância" />
+            {t.absenteeism?.index != null && (
+              <Kpi label="Absenteísmo" value={pct(t.absenteeism.index)}
+                sub={`${fmtMinutes(t.absenteeism.lost)} perdidas de ${fmtMinutes(t.absenteeism.planned)} previstas`} />
+            )}
             <Kpi label="A tratar" value={String(t.incomplete)} sub="dias com saída não registrada" alert={t.incomplete > 0} to={treat} />
             {can("approvals") && (
               <Kpi label="Aprovações" value={String(pending)} sub={`${ready.pending.adjustments} ajuste(s) · ${ready.pending.absences} ausência(s)`}
@@ -263,7 +267,11 @@ const SORTS = {
   balance: { label: "Saldo", value: (p: MonthPerson) => p.balance, order: (a: MonthPerson, b: MonthPerson) => a.balance - b.balance },
   absences: { label: "Faltas", value: (p: MonthPerson) => p.absences, order: (a: MonthPerson, b: MonthPerson) => b.absences - a.absences || b.incomplete - a.incomplete },
   late: { label: "Atrasos", value: (p: MonthPerson) => p.late_days, order: (a: MonthPerson, b: MonthPerson) => b.late_days - a.late_days || b.late_minutes - a.late_minutes },
+  absent: { label: "Absenteísmo", value: (p: MonthPerson) => p.absenteeism ?? 0, order: (a: MonthPerson, b: MonthPerson) => (b.absenteeism ?? 0) - (a.absenteeism ?? 0) },
 } as const;
+
+/** 12.5 → "12,5%" */
+const pct = (v: number) => `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
 function PeopleRank({ data, treat }: { data: MonthOverview; treat?: string }) {
   const [sort, setSort] = useState<keyof typeof SORTS>("balance");
@@ -286,10 +294,12 @@ function PeopleRank({ data, treat }: { data: MonthOverview; treat?: string }) {
           const share = Math.abs(v) / scale;
           const detail = sort === "balance"
             ? `${fmtMinutes(p.worked)} de ${fmtMinutes(p.expected)}`
-            : sort === "absences" ? `${p.incomplete} saída(s) não registrada(s)` : `${p.late_minutes} min no total`;
+            : sort === "absences" ? `${p.incomplete} saída(s) não registrada(s)`
+            : sort === "absent" ? "das horas previstas até hoje" : `${p.late_minutes} min no total`;
+          const shown = sort === "balance" ? signed(v) : sort === "absent" ? (p.absenteeism == null ? "—" : pct(v)) : String(v);
           return (
             <li key={p.user_id}>
-              <Link to={link(p)} aria-label={`${p.name}: ${S.label.toLowerCase()} ${sort === "balance" ? signed(v) : v}. Abrir`}>
+              <Link to={link(p)} aria-label={`${p.name}: ${S.label.toLowerCase()} ${shown}. Abrir`}>
                 <span className="rank-name">{p.name}<small>{detail}</small></span>
                 {sort === "balance" ? (
                   <span className="dbar" aria-hidden="true">
@@ -297,10 +307,10 @@ function PeopleRank({ data, treat }: { data: MonthOverview; treat?: string }) {
                   </span>
                 ) : (
                   <span className="dbar single" aria-hidden="true">
-                    {v > 0 && <i className={sort === "late" ? "one warn-bar" : "one"} style={{ width: `${share * 100}%` }} />}
+                    {v > 0 && <i className={sort === "late" || sort === "absent" ? "one warn-bar" : "one"} style={{ width: `${share * 100}%` }} />}
                   </span>
                 )}
-                <span className={`rank-val ${sort === "balance" ? (v > 0 ? "pos" : v < 0 ? "neg" : "") : ""}`}>{sort === "balance" ? signed(v) : v}</span>
+                <span className={`rank-val ${sort === "balance" ? (v > 0 ? "pos" : v < 0 ? "neg" : "") : ""}`}>{shown}</span>
               </Link>
             </li>
           );

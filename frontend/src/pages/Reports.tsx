@@ -71,6 +71,16 @@ export default function Reports() {
         {buttons("x", `/reports/overtime?month=${month}`, `horas-extras-${month}`, !month)}
       </section>
 
+      <section className="card" aria-labelledby="r-absenteismo">
+        <h2 id="r-absenteismo" className="section-title">Absenteísmo</h2>
+        <p className="muted small">
+          Horas perdidas ÷ horas previstas pela escala, por pessoa e no total. Entram as faltas, os atrasos e saídas antecipadas e as
+          ausências cujo motivo está marcado como “Entra no absenteísmo” (Gestão &gt; Ausências &gt; Motivos de ausência).
+        </p>
+        <label>Mês<input type="month" value={month} max={currentMonth(tz)} onChange={(e) => setMonth(e.target.value)} /></label>
+        {buttons("abs", `/reports/absenteeism?month=${month}`, `absenteismo-${month}`, !month)}
+      </section>
+
       <section className="card" aria-labelledby="r-banco">
         <h2 id="r-banco" className="section-title">Banco de horas</h2>
         <p className="muted small">Posição de hoje de quem usa banco de horas: saldo, limite e horas em risco de vencer.</p>

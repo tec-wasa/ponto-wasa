@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .. import permissions as perm
 from ..models import Absence, Adjustment, Company, Punch, Schedule, User
-from . import workday
+from . import absenteeism, workday
 from .holidays import company_holidays
 from .mirror import schedule_rule
 from .punching import IN_KINDS, month_is_closed
@@ -192,6 +192,7 @@ def month_overview(db: Session, company: Company, actor: User, year: int, month:
     users = scope_users(db, actor)
     by_day: dict[str, dict[str, int]] = {}
     people = []
+    absent_total = absenteeism.Absenteeism()
     for u in users:
         days = month_days(db, u, company, year, month)
         sched = db.get(Schedule, u.schedule_id) if u.schedule_id else None
@@ -209,6 +210,8 @@ def month_overview(db: Session, company: Company, actor: User, year: int, month:
                     late_days += 1
                     late_minutes += lateness
         bank = hourbank.summary(db, company, u) if u.hour_bank_enabled else None
+        absent = absenteeism.of_days(days)
+        absent_total += absent
         people.append({
             "user_id": u.id, "name": u.name, "job_title": u.job_title,
             "worked": sum(d.worked for d in days),
@@ -220,6 +223,7 @@ def month_overview(db: Session, company: Company, actor: User, year: int, month:
             "justified": sum(1 for d in days if d.status == "justificada"),
             "late_days": late_days, "late_minutes": late_minutes,
             "bank_balance": bank["balance"] if bank else None, "bank_alerts": len(bank["alerts"]) if bank else 0,
+            "absenteeism": absent.index,
         })
 
     ids = [u.id for u in users]
@@ -227,6 +231,7 @@ def month_overview(db: Session, company: Company, actor: User, year: int, month:
     keys = ("worked", "expected", "balance", "extra", "absences", "incomplete", "justified", "late_days")
     totals = {k: sum(p[k] for p in people) for k in keys}
     totals["debit"] = sum(p["balance"] - p["extra"] for p in people)
+    totals["absenteeism"] = absent_total.as_dict()
     with_bank = [p for p in people if p["bank_balance"] is not None]
     return {
         "month": f"{year:04d}-{month:02d}",
