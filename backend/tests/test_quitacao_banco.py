@@ -1,5 +1,6 @@
 """Quitação do banco de horas: pagar o vencido como hora extra (vai para a folha), pagar todo o saldo e perdoar o negativo."""
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
@@ -7,8 +8,13 @@ from app.models import AuditLog, HourBankEntry, User
 from app.services import hourbank
 
 
+def _today() -> date:
+    """Hoje no fuso da empresa (o sistema recusa lançamento futuro; perto da meia-noite UTC, date.today() já é amanhã)."""
+    return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+
+
 def _months_ago(n: int) -> date:
-    return hourbank.months_ago(date.today(), n)
+    return hourbank.months_ago(_today(), n)
 
 
 def _setup(client, world, db):
@@ -19,7 +25,7 @@ def _setup(client, world, db):
         r = client.patch(f"/users/{uid}", headers=admin, json={"hour_bank_enabled": True, "hour_bank_start": str(_months_ago(4))})
         assert r.status_code == 200, r.text
     # Ana: 10 h de crédito há 2 meses (vencidas: prazo de 1 mês) e 2 h de hoje (no prazo)
-    for when, minutes in ((_months_ago(2), 600), (date.today(), 120)):
+    for when, minutes in ((_months_ago(2), 600), (_today(), 120)):
         r = client.post("/hour-bank/entries", headers=hr, json={"user_id": emp, "kind": "credito", "minutes": minutes,
                                                                  "entry_date": str(when), "reason": "Horas da implantação"})
         assert r.status_code == 201, r.text
@@ -33,7 +39,7 @@ def _setup(client, world, db):
 def test_pay_expired_hours_then_payroll(client, world, db):
     hr = world["hr"]
     emp, other = _setup(client, world, db)
-    base = {"entry_date": str(date.today()), "reason": "Quitação do vencido do trimestre"}
+    base = {"entry_date": str(_today()), "reason": "Quitação do vencido do trimestre"}
 
     assert client.post("/hour-bank/settlements", headers=world["mgr"], json={**base, "mode": "vencido", "percent": 50}).status_code == 403
     assert client.post("/hour-bank/settlements", headers=hr, json={**base, "mode": "vencido", "percent": 70}).status_code == 422
@@ -50,11 +56,11 @@ def test_pay_expired_hours_then_payroll(client, world, db):
     assert done.status_code == 200 and len(done.json()["entries"]) == 1
     s = client.get(f"/hour-bank?user_id={emp}", headers=hr).json()
     assert s["balance"] == 120 and s["at_risk_minutes"] == 0
-    st = client.get(f"/hour-bank/statement?user_id={emp}&start={date.today()}&end={date.today()}", headers=hr).json()
+    st = client.get(f"/hour-bank/statement?user_id={emp}&start={_today()}&end={_today()}", headers=hr).json()
     assert any(line["description"].startswith("pago como hora extra (50%)") for line in st["lines"])
 
     # vai para a folha como hora extra 50 % no mês do lançamento (quem usa banco não tem outra hora extra paga)
-    p = client.get(f"/payroll/preview?month={date.today():%Y-%m}", headers=hr).json()
+    p = client.get(f"/payroll/preview?month={_today():%Y-%m}", headers=hr).json()
     assert next(r for r in p["rows"] if r["user_id"] == emp)["values"]["he_50"] == 10.0
 
     # nada mais vencido: lançar de novo é recusado
@@ -74,8 +80,8 @@ def test_pay_all_positive_with_a_limit(client, world, db):
     hr = world["hr"]
     emp, _ = _setup(client, world, db)
     r = client.post("/hour-bank/settlements", headers=hr, json={
-        "mode": "positivo", "percent": 100, "max_minutes": 300, "entry_date": str(date.today()), "reason": "Rescisão: saldo do banco",
+        "mode": "positivo", "percent": 100, "max_minutes": 300, "entry_date": str(_today()), "reason": "Rescisão: saldo do banco",
         "user_ids": [emp], "dry_run": False})
     assert r.status_code == 200 and r.json()["minutes"] == 300
     assert client.get(f"/hour-bank?user_id={emp}", headers=hr).json()["balance"] == 720 - 300
-    assert hourbank.paid_in_month(db, db.get(User, emp), date.today().year, date.today().month) == {100: 300}
+    assert hourbank.paid_in_month(db, db.get(User, emp), _today().year, _today().month) == {100: 300}
