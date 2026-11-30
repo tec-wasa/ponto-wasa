@@ -650,6 +650,20 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
+        h: "Preencher pela escala",
+        steps: [
+          "Num dia já passado, toque em **Preencher pela escala**. Para todos os dias do mês com falta ou saída não registrada de uma vez, use **Preencher pela escala (N dias pendentes)**, acima da lista.",
+          "Escolha um motivo pronto (Trabalho externo, Viagem a serviço...) ou escreva o seu e toque em **Conferir**. Nada é gravado ainda: aparece, dia a dia, o que vai entrar e o que fica de fora, com o motivo.",
+          "Toque em **Incluir**. Entram só as marcações que faltam, no horário da escala do dia, como inclusões com o motivo; o que a pessoa bateu continua valendo.",
+        ],
+      },
+      {
+        list: [
+          "Ficam de fora: folga e feriado, dia justificado, dia com pedido pendente (decida em Aprovações), mês fechado e dias em que as batidas não combinam com a escala (por exemplo, entrada à tarde): esses você completa com **Incluir marcação**.",
+          "Com intervalo pré-assinalado, entram só a entrada e a saída. Cada marcação incluída aparece no histórico do dia e pode ser desfeita.",
+        ],
+      },
+      {
         h: "Desfazer",
         text: "Ao lado de cada batida incluída ou desconsiderada aparece o link **Desfazer**: a inclusão sai do cálculo, ou a batida desconsiderada volta a valer. A correção fica registrada como desfeita. Só é possível enquanto o mês estiver aberto.",
       },

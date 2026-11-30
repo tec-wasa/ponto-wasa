@@ -4,7 +4,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { UNPAID_NOTE, useReasons } from "../reasons";
 import type { User } from "../types";
-import { KIND_LABEL, currentMonth, fmtDateTimeMin, fmtMinutes, fmtMonth, fmtTime, localToUtcIso, shiftMonth, todayLocal } from "../util";
+import { KIND_LABEL, currentMonth, fmtDateTimeMin, fmtDay, fmtMinutes, fmtMonth, fmtTime, localToUtcIso, shiftMonth, todayLocal } from "../util";
 
 /** Gestão > Tratamento: o mês de uma pessoa, dia a dia, para a gestão corrigir o ponto por conta própria.
  * Nada apaga a marcação original: incluir e desconsiderar viram tratamentos aprovados (AEJ), com motivo, e podem ser desfeitos. */
@@ -33,6 +33,9 @@ const STATUS: Record<string, string> = {
 };
 const ORDER = ["entrada", "inicio_intervalo", "fim_intervalo", "saida"];
 const INCLUDE_REASONS = ["Esqueceu de bater", "Trabalho externo", "Falha no aparelho", "Sem internet no momento"];
+const FILL_REASONS = ["Trabalho externo", "Viagem a serviço", "Falha no aparelho", "Curso ou treinamento"];
+/** Dias que o "preencher pela escala" do mês tenta completar: falta e saída não registrada, já passados. */
+const fillable = (d: Day) => d.status === "falta" || d.status === "incompleto";
 const VOID_REASONS = ["Batida duplicada", "Batida por engano", "Batida fora do horário real"];
 const attention = (d: Day) => d.status === "falta" || d.status === "incompleto" || d.warnings.length > 0 || d.pending.length > 0;
 const sign = (m: number) => (m > 0 ? "+" : "") + fmtMinutes(m);
@@ -94,6 +97,8 @@ export default function Treatment() {
   }
 
   const editable = !!data && data.can_treat && !data.closed;
+  const [filling, setFilling] = useState(false);
+  const toFill = (data?.days ?? []).filter(fillable).map((d) => d.date);
   const t = data?.totals;
   const pendingDays = (data?.days ?? []).filter(attention).length;
 
@@ -140,6 +145,16 @@ export default function Treatment() {
 
       {data && (
         <>
+          {editable && toFill.length > 0 && (
+            <div style={{ marginBottom: 10 }}>
+              {filling ? (
+                <FillForm dates={toFill} userId={data.user.id} act={act} onDone={() => setFilling(false)}
+                  title={`Preencher pela escala ${toFill.length} dia(s) com falta ou saída não registrada`} />
+              ) : (
+                <button onClick={() => setFilling(true)}>Preencher pela escala ({toFill.length} dia(s) pendente(s))</button>
+              )}
+            </div>
+          )}
           <div className="seg" role="group" aria-label="Quais dias mostrar">
             <button className={view === "atencao" ? "on" : ""} aria-pressed={view === "atencao"} onClick={() => setView("atencao")}>
               Pendências{pendingDays > 0 && <span className="count">{pendingDays}</span>}
@@ -167,7 +182,7 @@ function DayRow({ d, tz, open, onToggle, editable, canJustify, userId, act }: {
   const { num, week } = dayParts(d.date);
   const [voiding, setVoiding] = useState<number | null>(null);
   const [reason, setReason] = useState("");
-  const [mode, setMode] = useState<"" | "incluir" | "justificar">("");
+  const [mode, setMode] = useState<"" | "incluir" | "justificar" | "preencher">("");
   const future = d.status === "futuro" || d.date > todayLocal(tz);
   const valid = d.marks.filter((m) => !m.voided);
   const suggested = ORDER[Math.min(valid.length, 3)];
@@ -257,9 +272,13 @@ function DayRow({ d, tz, open, onToggle, editable, canJustify, userId, act }: {
         {!future && (editable || canJustify) && (
           <div className="row" style={{ marginTop: 8 }}>
             {editable && <button className={mode === "incluir" ? "primary" : ""} onClick={() => { setMode(mode === "incluir" ? "" : "incluir"); setVoiding(null); }}>Incluir marcação</button>}
+            {editable && (fillable(d) || (d.warnings.length > 0 && d.status !== "justificada")) && d.date < todayLocal(tz) && (
+              <button className={mode === "preencher" ? "primary" : ""} onClick={() => { setMode(mode === "preencher" ? "" : "preencher"); setVoiding(null); }}>Preencher pela escala</button>
+            )}
             {canJustify && <button className={mode === "justificar" ? "primary" : ""} onClick={() => { setMode(mode === "justificar" ? "" : "justificar"); setVoiding(null); }}>Justificar o dia</button>}
           </div>
         )}
+        {mode === "preencher" && <FillForm dates={[d.date]} userId={userId} act={act} onDone={() => setMode("")} />}
         {mode === "incluir" && <IncludeForm date={d.date} tz={tz} suggested={suggested} userId={userId} act={act} onDone={() => setMode("")} />}
         {mode === "justificar" && <JustifyForm date={d.date} userId={userId} act={act} onDone={() => setMode("")} />}
         {d.history.length > 0 && <DayHistory events={d.history} tz={tz} />}
@@ -281,6 +300,75 @@ function DayHistory({ events, tz }: { events: HistoryEvent[]; tz: string }) {
         ))}
       </ol>
     </details>
+  );
+}
+
+interface FillDay { date: string; marks: { kind: string; label: string; time: string }[]; skipped: string | null }
+
+/** Preenchimento pela escala: escolhe o motivo, confere (nada é gravado) e inclui as marcações que faltam. */
+function FillForm({ dates, userId, act, onDone, title }: {
+  dates: string[]; userId: number; act: (p: string, b: object | undefined, ok: string) => Promise<boolean>;
+  onDone: () => void; title?: string;
+}) {
+  const [reason, setReason] = useState("");
+  const [preview, setPreview] = useState<FillDay[] | null>(null);
+  const [error, setError] = useState("");
+  const body = (dry: boolean) => ({ user_id: userId, dates, reason: reason.trim(), dry_run: dry });
+  const ready = (preview ?? []).filter((d) => d.marks.length > 0);
+  const total = ready.reduce((n, d) => n + d.marks.length, 0);
+  useEffect(() => { setPreview(null); }, [reason]);
+
+  async function check(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    try {
+      setPreview((await api<{ days: FillDay[] }>("/treatment/fill", { method: "POST", body: body(true) })).days);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro");
+    }
+  }
+
+  async function confirm() {
+    if (await act("/treatment/fill", body(false), `${total} marcação(ões) incluída(s) pelo horário da escala.`)) onDone();
+  }
+
+  return (
+    <form className="card" style={{ marginTop: 8 }} onSubmit={check} aria-label="Preencher pela escala">
+      {title && <p style={{ marginTop: 0 }}><b>{title}</b></p>}
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Entram só as marcações que faltam, no horário da escala, como inclusões com o motivo abaixo. O que a pessoa bateu continua valendo.
+      </p>
+      <div className="quick" role="group" aria-label="Motivos comuns">
+        {FILL_REASONS.map((r) => <button type="button" key={r} className="fchip" onClick={() => setReason(r)}>{r}</button>)}
+      </div>
+      <label>Motivo<input required minLength={5} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      {error && <p className="alert error small" role="alert">{error}</p>}
+      {preview && (
+        <div role="status">
+          {preview.length > 1 || ready.length === 0 ? (
+            <ul className="plain small">
+              {preview.map((d) => (
+                <li key={d.date} style={{ flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
+                  <b>{fmtDay(d.date)}</b>
+                  {d.marks.length ? <span>{d.marks.map((m) => `${m.label} ${m.time}`).join(" · ")}</span>
+                    : <span className="muted">Fica de fora: {d.skipped}</span>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="small">Entram: {ready[0].marks.map((m) => `${m.label} ${m.time}`).join(" · ")}</p>
+          )}
+        </div>
+      )}
+      <div className="row">
+        {preview && total > 0 ? (
+          <button type="button" className="primary" onClick={confirm}>Incluir {total} marcação(ões)</button>
+        ) : (
+          <button className="primary">Conferir</button>
+        )}
+        <button type="button" onClick={onDone}>Cancelar</button>
+      </div>
+    </form>
   );
 }
 

@@ -1,19 +1,20 @@
 """Ajustes com aprovação, fechamento mensal e consulta da trilha de auditoria."""
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import permissions as perm
 from ..db import get_db
 from ..deps import authorize_decision, client_ip, get_current_user, require, require_punch
-from ..models import Absence, Adjustment, AuditLog, Closing, Company, Kiosk, Punch, User
+from ..models import Absence, Adjustment, AuditLog, Closing, Company, Kiosk, Punch, Schedule, User
 from ..schemas import AdjustmentIn, AdjustmentOut, DecisionIn
 from ..services import absences as absence_svc
-from ..services import audit, dayhistory, photos, reasons, signatures
+from ..services import audit, autofill, dayhistory, photos, reasons, signatures
 from ..services.mirror import month_days, summarize
 from ..services.punching import ALL_KINDS, KIND_LABEL, month_is_closed, month_of
 
@@ -253,6 +254,65 @@ def treatment(month: str, user_id: int, actor: User = Depends(require("team.view
         "can_treat": perm.can_approve(actor, target), "can_justify": perm.can(actor, "absences.register"),
         **summary,
     }
+
+
+class FillIn(BaseModel):
+    user_id: int
+    dates: list[date] = Field(min_length=1, max_length=62)
+    reason: str = Field(min_length=5, max_length=500)
+    dry_run: bool = Field(True, description="Só mostra o que entraria, sem gravar")
+
+
+@router.post("/treatment/fill")
+def fill_from_schedule(body: FillIn, request: Request, actor: User = Depends(require("approvals")), db: Session = Depends(get_db)):
+    """Preenchimento automático: completa os dias com as marcações previstas na escala, como inclusões aprovadas (AEJ).
+
+    Por padrão só confere (`dry_run`): mostra, dia a dia, o que entraria e o que fica de fora, com o motivo."""
+    target = db.get(User, body.user_id)
+    if not target or target.company_id != actor.company_id or target.id == actor.id or not target.tracks_time:
+        raise HTTPException(404, "Colaborador não encontrado")
+    if not perm.can_approve(actor, target):
+        raise HTTPException(403, "Sem permissão para tratar o ponto desta pessoa")
+    company = db.get(Company, target.company_id)
+    zone = ZoneInfo(company.timezone)
+    sched = db.get(Schedule, target.schedule_id) if target.schedule_id else None
+    now = _now()
+
+    def local_day(at: datetime) -> date:
+        return at.replace(tzinfo=UTC).astimezone(zone).date()
+
+    pending_days: set[date] = set()
+    for a in db.execute(select(Adjustment).where(Adjustment.user_id == target.id, Adjustment.status == "pending")).scalars():
+        at = a.requested_at if a.kind == "incluir" else (db.get(Punch, a.target_punch_id).occurred_at if a.target_punch_id else None)
+        if at:
+            pending_days.add(local_day(at))
+    for a in db.execute(select(Absence).where(Absence.user_id == target.id, Absence.status == "pending")).scalars():
+        pending_days.update(absence_svc.days_between(a.start_date, a.end_date))
+
+    months: dict[tuple[int, int], dict] = {}
+    out, to_create = [], []
+    for day in sorted(set(body.dates)):
+        key = (day.year, day.month)
+        if key not in months:
+            months[key] = {d.date: d for d in month_days(db, target, company, *key)}
+        if month_is_closed(db, company.id, f"{day:%Y-%m}"):
+            marks, skip = [], "Mês fechado"
+        else:
+            marks, skip = autofill.plan_day(sched, months[key][day], zone, now, pending_days)
+        out.append({"date": day.isoformat(), "marks": [m.as_dict(zone) for m in marks], "skipped": skip})
+        to_create += marks
+
+    if not body.dry_run and to_create:
+        reason = body.reason.strip()
+        for m in to_create:
+            adj = Adjustment(company_id=company.id, user_id=target.id, kind="incluir", requested_at=m.at, punch_kind=m.kind,
+                             reason=reason, status="approved", decided_by=actor.id, decided_at=now)
+            db.add(adj)
+            db.flush()
+            audit.log(db, actor, "treat", "adjustment", adj.id, ip=client_ip(request),
+                      after={"kind": "incluir", "user_id": target.id, "status": "approved", "reason": reason, "fill": True})
+        db.commit()
+    return {"dry_run": body.dry_run, "days": out, "created": 0 if body.dry_run else len(to_create)}
 
 
 # --- Fechamento mensal -------------------------------------------------------
