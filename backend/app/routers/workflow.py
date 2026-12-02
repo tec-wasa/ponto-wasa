@@ -245,15 +245,136 @@ def treatment(month: str, user_id: int, actor: User = Depends(require("team.view
 
     history = dayhistory.month_history(db, company, target, adjs, by_id, first, last, local_day)
     summary = summarize(month_days(db, target, company, year, mon))
+    sched = db.get(Schedule, target.schedule_id) if target.schedule_id else None
     for d in summary["days"]:
         d["marks"], d["pending"], d["absences"] = marks.get(d["date"], []), pending.get(d["date"], []), absences.get(d["date"], [])
         d["history"] = history.get(d["date"], [])
+        d["planned"] = [{"kind": k, "time": f"{m // 60 % 24:02d}:{m % 60:02d}"}
+                        for m, k in autofill.planned_marks(sched, date.fromisoformat(d["date"]))] if sched else []
     return {
         "user": {"id": target.id, "name": target.name, "job_title": target.job_title},
         "month": month, "closed": month_is_closed(db, company.id, month),
         "can_treat": perm.can_approve(actor, target), "can_justify": perm.can(actor, "absences.register"),
         **summary,
     }
+
+
+def _pending_days(db: Session, target: User, local_day) -> set[date]:
+    """Dias com pedido pendente da pessoa (ajuste ou ausência): o tratamento direto espera a decisão em Aprovações."""
+    out: set[date] = set()
+    for a in db.execute(select(Adjustment).where(Adjustment.user_id == target.id, Adjustment.status == "pending")).scalars():
+        at = a.requested_at if a.kind == "incluir" else (db.get(Punch, a.target_punch_id).occurred_at if a.target_punch_id else None)
+        if at:
+            out.add(local_day(at))
+    for a in db.execute(select(Absence).where(Absence.user_id == target.id, Absence.status == "pending")).scalars():
+        out.update(absence_svc.days_between(a.start_date, a.end_date))
+    return out
+
+
+def _treatable(db: Session, actor: User, user_id: int) -> User:
+    target = db.get(User, user_id)
+    if not target or target.company_id != actor.company_id or target.id == actor.id or not target.tracks_time:
+        raise HTTPException(404, "Colaborador não encontrado")
+    if not perm.can_approve(actor, target):
+        raise HTTPException(403, "Sem permissão para tratar o ponto desta pessoa")
+    return target
+
+
+class DayMark(BaseModel):
+    kind: str
+    at: datetime
+
+
+class DayIn(BaseModel):
+    user_id: int
+    date: date
+    marks: list[DayMark] = Field(max_length=12, description="As marcações que devem valer no dia, em ordem")
+    reason: str = Field(min_length=5, max_length=500)
+
+
+def _seq_ok(kinds: list[str]) -> bool:
+    """Entrada, (saída para intervalo, retorno)*, saída; pode faltar o fim (dia em aberto), mas a ordem tem de ser essa."""
+    for i, k in enumerate(kinds):
+        want = "entrada" if i == 0 else ("inicio_intervalo" if i % 2 else "fim_intervalo")
+        if k != want and not (k == "saida" and i % 2 and i == len(kinds) - 1):
+            return False
+    return True
+
+
+@router.post("/treatment/day")
+def save_day(body: DayIn, request: Request, actor: User = Depends(require("approvals")), db: Session = Depends(get_db)):
+    """Corrige o dia de uma vez (modal do Tratamento): recebe as marcações que devem valer e grava só a diferença.
+
+    Marcação original que sai ou muda de horário é desconsiderada (nunca apagada); inclusão que sai ou muda é desfeita; o
+    horário novo entra como inclusão aprovada. Tudo com o mesmo motivo, no AEJ e no histórico do dia."""
+    target = _treatable(db, actor, body.user_id)
+    company = db.get(Company, target.company_id)
+    zone = ZoneInfo(company.timezone)
+    now = _now()
+
+    def local_day(at: datetime) -> date:
+        return at.replace(tzinfo=UTC).astimezone(zone).date()
+
+    if month_is_closed(db, company.id, f"{body.date:%Y-%m}"):
+        raise HTTPException(409, "O mês está fechado")
+    if body.date in _pending_days(db, target, local_day):
+        raise HTTPException(409, "Há pedido pendente neste dia: decida em Aprovações")
+    wanted = []
+    for m in body.marks:
+        at = m.at.astimezone(UTC).replace(tzinfo=None) if m.at.tzinfo else m.at
+        if m.kind not in ALL_KINDS:
+            raise HTTPException(422, "Tipo de marcação inválido")
+        if local_day(at) != body.date:
+            raise HTTPException(422, "Todas as marcações têm de ser do mesmo dia")
+        if at > now:
+            raise HTTPException(422, "Não é possível incluir marcação no futuro")
+        wanted.append((at.replace(second=0, microsecond=0), m.kind))
+    if any(b[0] <= a[0] for a, b in zip(wanted, wanted[1:], strict=False)):
+        raise HTTPException(422, "Os horários têm de estar em ordem crescente")
+    if not _seq_ok([k for _, k in wanted]):
+        raise HTTPException(422, "A sequência das marcações não está correta")
+
+    adjs = db.execute(select(Adjustment).where(Adjustment.user_id == target.id, Adjustment.status == "approved")).scalars().all()
+    voided = {a.target_punch_id for a in adjs if a.kind == "desconsiderar"}
+    lo = datetime(body.date.year, body.date.month, body.date.day) - timedelta(days=1)
+    current: list[tuple[datetime, str, object]] = [
+        (p.occurred_at, p.kind, p) for p in db.execute(select(Punch).where(
+            Punch.user_id == target.id, Punch.occurred_at >= lo, Punch.occurred_at < lo + timedelta(days=3))).scalars()
+        if p.id not in voided and local_day(p.occurred_at) == body.date]
+    current += [(a.requested_at, a.punch_kind, a) for a in adjs if a.kind == "incluir" and local_day(a.requested_at) == body.date]
+
+    keep = list(wanted)
+    remove = []
+    for at, kind, obj in current:
+        key = (at.replace(second=0, microsecond=0), kind)
+        if key in keep:
+            keep.remove(key)  # já vale como está
+        else:
+            remove.append(obj)
+    reason = body.reason.strip()
+    ip = client_ip(request)
+    for obj in remove:
+        if isinstance(obj, Punch):
+            adj = Adjustment(company_id=company.id, user_id=target.id, kind="desconsiderar", target_punch_id=obj.id, reason=reason,
+                             status="approved", decided_by=actor.id, decided_at=now)
+            db.add(adj)
+            db.flush()
+            audit.log(db, actor, "treat", "adjustment", adj.id, ip=ip,
+                      after={"kind": "desconsiderar", "user_id": target.id, "status": "approved", "reason": reason, "day_edit": True})
+        else:
+            obj.status = "revoked"
+            audit.log(db, actor, "revoke", "adjustment", obj.id, ip=ip, before={"status": "approved"},
+                      after={"status": "revoked", "note": reason, "day_edit": True})
+    for at, kind in keep:
+        adj = Adjustment(company_id=company.id, user_id=target.id, kind="incluir", requested_at=at, punch_kind=kind, reason=reason,
+                         status="approved", decided_by=actor.id, decided_at=now)
+        db.add(adj)
+        db.flush()
+        audit.log(db, actor, "treat", "adjustment", adj.id, ip=ip,
+                  after={"kind": "incluir", "user_id": target.id, "status": "approved", "reason": reason, "day_edit": True})
+    db.commit()
+    return {"included": len(keep), "voided": sum(isinstance(o, Punch) for o in remove),
+            "undone": sum(not isinstance(o, Punch) for o in remove)}
 
 
 class FillIn(BaseModel):
@@ -268,11 +389,7 @@ def fill_from_schedule(body: FillIn, request: Request, actor: User = Depends(req
     """Preenchimento automático: completa os dias com as marcações previstas na escala, como inclusões aprovadas (AEJ).
 
     Por padrão só confere (`dry_run`): mostra, dia a dia, o que entraria e o que fica de fora, com o motivo."""
-    target = db.get(User, body.user_id)
-    if not target or target.company_id != actor.company_id or target.id == actor.id or not target.tracks_time:
-        raise HTTPException(404, "Colaborador não encontrado")
-    if not perm.can_approve(actor, target):
-        raise HTTPException(403, "Sem permissão para tratar o ponto desta pessoa")
+    target = _treatable(db, actor, body.user_id)
     company = db.get(Company, target.company_id)
     zone = ZoneInfo(company.timezone)
     sched = db.get(Schedule, target.schedule_id) if target.schedule_id else None
@@ -281,13 +398,7 @@ def fill_from_schedule(body: FillIn, request: Request, actor: User = Depends(req
     def local_day(at: datetime) -> date:
         return at.replace(tzinfo=UTC).astimezone(zone).date()
 
-    pending_days: set[date] = set()
-    for a in db.execute(select(Adjustment).where(Adjustment.user_id == target.id, Adjustment.status == "pending")).scalars():
-        at = a.requested_at if a.kind == "incluir" else (db.get(Punch, a.target_punch_id).occurred_at if a.target_punch_id else None)
-        if at:
-            pending_days.add(local_day(at))
-    for a in db.execute(select(Absence).where(Absence.user_id == target.id, Absence.status == "pending")).scalars():
-        pending_days.update(absence_svc.days_between(a.start_date, a.end_date))
+    pending_days = _pending_days(db, target, local_day)
 
     months: dict[tuple[int, int], dict] = {}
     out, to_create = [], []

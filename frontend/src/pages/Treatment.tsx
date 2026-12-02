@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -18,6 +18,8 @@ interface Day {
   marks: Mark[]; pending: { adjustment_id: number; kind: string; at: string; label: string; reason: string }[];
   absences: { absence_id: number; label: string; status: string; minutes: number | null }[];
   history: HistoryEvent[];
+  /** Horários da escala do dia, para sugerir nos campos vazios. */
+  planned: { kind: string; time: string }[];
 }
 /** O que mudou no dia, da trilha de auditoria: quem fez, quando e o motivo. */
 interface HistoryEvent { at: string; by: string | null; text: string; note: string | null }
@@ -31,12 +33,10 @@ const STATUS: Record<string, string> = {
   ok: "Regular", folga: "Folga", falta: "Falta", incompleto: "Incompleto", hoje: "Hoje", futuro: "—",
   anterior: "Antes da admissão", justificada: "Justificada", feriado: "Feriado",
 };
-const ORDER = ["entrada", "inicio_intervalo", "fim_intervalo", "saida"];
-const INCLUDE_REASONS = ["Esqueceu de bater", "Trabalho externo", "Falha no aparelho", "Sem internet no momento"];
+const EDIT_REASONS = ["Esqueceu de bater", "Batida errada", "Falha no aparelho", "Trabalho externo"];
 const FILL_REASONS = ["Trabalho externo", "Viagem a serviço", "Falha no aparelho", "Curso ou treinamento"];
 /** Dias que o "preencher pela escala" do mês tenta completar: falta e saída não registrada, já passados. */
 const fillable = (d: Day) => d.status === "falta" || d.status === "incompleto";
-const VOID_REASONS = ["Batida duplicada", "Batida por engano", "Batida fora do horário real"];
 const attention = (d: Day) => d.status === "falta" || d.status === "incompleto" || d.warnings.length > 0 || d.pending.length > 0;
 const sign = (m: number) => (m > 0 ? "+" : "") + fmtMinutes(m);
 
@@ -100,14 +100,15 @@ export default function Treatment() {
   const [filling, setFilling] = useState(false);
   const toFill = (data?.days ?? []).filter(fillable).map((d) => d.date);
   const t = data?.totals;
+  const openDay = data?.days.find((d) => d.date === open) ?? null;
   const pendingDays = (data?.days ?? []).filter(attention).length;
 
   return (
     <>
       <h1>Tratamento do ponto</h1>
       <p className="muted small" style={{ marginTop: -6 }}>
-        Corrija o mês de cada pessoa: inclua marcações esquecidas, desconsidere as erradas e justifique faltas. A marcação original nunca é
-        apagada; cada correção fica com o motivo, aparece no espelho da pessoa e entra no AEJ.
+        Toque num dia para corrigir os horários, justificar ou preencher pela escala. A marcação original nunca é apagada: cada correção
+        fica com o motivo, no histórico do dia, no espelho da pessoa e no AEJ.
       </p>
       {msg && <p className={`alert ${msg.type}`} role={msg.type === "error" ? "alert" : "status"}>{msg.text}</p>}
 
@@ -164,126 +165,219 @@ export default function Treatment() {
           </div>
           <section className="card" style={{ padding: "4px 16px" }}>
             {shown.length === 0 && <p className="muted">{view === "atencao" ? "Nenhuma pendência neste mês." : "Nenhum dia para mostrar."}</p>}
-            {shown.map((d) => (
-              <DayRow key={d.date} d={d} tz={tz} open={open === d.date} onToggle={(o) => setOpen(o ? d.date : null)}
-                editable={editable} canJustify={!!data.can_justify && !data.closed} userId={data.user.id} act={act} />
-            ))}
+            {shown.map((d) => <DayRow key={d.date} d={d} tz={tz} onOpen={() => { setMsg(null); setOpen(d.date); }} />)}
           </section>
+          {openDay && (
+            <DayModal key={openDay.date} d={openDay} tz={tz} editable={editable} canJustify={!!data.can_justify && !data.closed}
+              userId={data.user.id} act={act} onClose={() => setOpen(null)} />
+          )}
         </>
       )}
     </>
   );
 }
 
-function DayRow({ d, tz, open, onToggle, editable, canJustify, userId, act }: {
-  d: Day; tz: string; open: boolean; onToggle: (o: boolean) => void; editable: boolean; canJustify: boolean; userId: number;
-  act: (path: string, body: object | undefined, ok: string) => Promise<boolean>;
-}) {
+function DayRow({ d, tz, onOpen }: { d: Day; tz: string; onOpen: () => void }) {
   const { num, week } = dayParts(d.date);
-  const [voiding, setVoiding] = useState<number | null>(null);
-  const [reason, setReason] = useState("");
-  const [mode, setMode] = useState<"" | "incluir" | "justificar" | "preencher">("");
-  const future = d.status === "futuro" || d.date > todayLocal(tz);
   const valid = d.marks.filter((m) => !m.voided);
-  const suggested = ORDER[Math.min(valid.length, 3)];
+  return (
+    <button type="button" className="day-row day-row-btn" id={`dia-${d.date}`} onClick={onOpen} aria-label={`Abrir o dia ${fmtDay(d.date)}`}>
+      <span className="day-date"><b>{num}</b><small>{week}</small></span>
+      <span className="day-main">
+        <span>
+          <span className={`tag ${d.status}`}>{STATUS[d.status] ?? d.status}</span>
+          {d.justification && <span className="muted small"> {d.justification}</span>}
+          {d.pending.length > 0 && <span className="tag pending" style={{ marginLeft: 4 }}>{d.pending.length} pedido(s)</span>}
+          {d.warnings.length > 0 && <span className="warn small" title={d.warnings.join(" · ")}> ⚠</span>}
+        </span>
+        <span className="muted small day-times">{valid.length ? valid.map((m) => fmtTime(m.at, tz)).join(" · ") : "Sem marcações"}</span>
+      </span>
+      <span className="day-num">
+        {d.worked ? fmtMinutes(d.worked) : ""}
+        {d.balance ? <small className={d.balance > 0 ? "pos" : "neg"}>{sign(d.balance)}</small> : null}
+      </span>
+    </button>
+  );
+}
 
-  async function voidMark(m: Mark) {
-    if (await act("/adjustments", { kind: "desconsiderar", user_id: userId, target_punch_id: m.punch_id, reason: reason.trim() },
-      `Marcação de ${fmtTime(m.at, tz)} desconsiderada.`)) { setVoiding(null); setReason(""); }
+/** Tipo de cada campo pela posição: entrada, (saída para intervalo, retorno)*, saída. */
+export const slotKind = (i: number, n: number) => (i === 0 ? "entrada" : i === n - 1 ? "saida" : i % 2 ? "inicio_intervalo" : "fim_intervalo");
+function slotLabel(i: number, n: number) {
+  const k = slotKind(i, n);
+  const pair = Math.ceil(i / 2);
+  const extra = n > 4 && (k === "inicio_intervalo" || k === "fim_intervalo") ? ` ${pair}` : "";
+  return (k === "inicio_intervalo" ? "Saída p/ intervalo" : k === "fim_intervalo" ? "Retorno do intervalo" : KIND_LABEL[k]) + extra;
+}
+const IN_KINDS = ["entrada", "fim_intervalo"];
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** Aceita 0807, 807, 8:07 ou 08:07; devolve HH:MM ou "" se não for um horário. */
+export function normTime(v: string) {
+  const digits = v.replace(/\D/g, "");
+  if (!digits) return "";
+  const s = digits.length <= 2 ? digits.padStart(2, "0") + "00" : digits.padStart(4, "0").slice(-4);
+  const h = Number(s.slice(0, 2)), m = Number(s.slice(2));
+  return h < 24 && m < 60 ? `${s.slice(0, 2)}:${s.slice(2)}` : "";
+}
+
+interface Slot { time: string; mark: Mark | null }
+
+/** Encaixa as marcações que valem nos campos: cada uma no campo do seu tipo; se não couber, na ordem. */
+export function initialSlots(valid: Mark[], tz: string): Slot[] {
+  const n = Math.max(4, valid.length + (valid.length % 2));
+  const slots: Slot[] = Array.from({ length: n }, () => ({ time: "", mark: null }));
+  const fits = valid.every((m) => {
+    const free = slots.findIndex((s, i) => !s.mark && slotKind(i, n) === m.kind);
+    if (free < 0) return false;
+    slots[free] = { time: fmtTime(m.at, tz), mark: m };
+    return true;
+  }) && slots.filter((s) => s.mark).map((s) => s.mark!.at).every((at, i, a) => i === 0 || a[i - 1] < at);
+  if (fits) return slots;
+  return Array.from({ length: n }, (_, i) => ({ time: valid[i] ? fmtTime(valid[i].at, tz) : "", mark: valid[i] ?? null }));
+}
+
+function origin(m: Mark) {
+  return m.type === "original" ? `${m.origin}${m.offline ? " (sem internet)" : ""}` : `Incluída${m.by ? ` por ${m.by}` : ""}`;
+}
+
+/** O dia num modal: os campos de marcação com o que vale hoje; corrigir é só mudar o horário (ou apagar) e salvar com o motivo. */
+function DayModal({ d, tz, editable, canJustify, userId, act, onClose }: {
+  d: Day; tz: string; editable: boolean; canJustify: boolean; userId: number;
+  act: (path: string, body: object | undefined, ok: string) => Promise<boolean>; onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const valid = useMemo(() => d.marks.filter((m) => !m.voided), [d]);
+  const [slots, setSlots] = useState<Slot[]>(() => initialSlots(valid, tz));
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [panel, setPanel] = useState<"" | "justificar" | "preencher">("");
+  useEffect(() => { ref.current?.showModal(); }, []);
+
+  const past = d.date < todayLocal(tz);
+  const future = d.status === "futuro" || d.date > todayLocal(tz);
+  const blocked = d.pending.length > 0;
+  const canEdit = editable && !future && !blocked;
+  const n = slots.length;
+  const byKind = Object.fromEntries(d.planned.map((p) => [p.kind, p.time]));
+  /** Horário da escala sugerido no campo vazio: entrada, primeiro intervalo e saída. */
+  const suggest = (i: number): string | undefined =>
+    i === 0 ? byKind.entrada : i === n - 1 ? byKind.saida : i === 1 ? byKind.inicio_intervalo : i === 2 ? byKind.fim_intervalo : undefined;
+  const status = (s: Slot, i: number) => {
+    const was = s.mark ? fmtTime(s.mark.at, tz) : "";
+    if (!s.mark) return s.time ? "nova" : "";
+    if (!s.time) return "removida";
+    if (s.time !== was) return "alterada";
+    return s.mark.kind !== slotKind(i, n) ? "tipo corrigido" : "";
+  };
+  const changes = slots.filter((s, i) => status(s, i)).length + valid.filter((m) => !slots.some((s) => s.mark === m)).length;
+
+  const filled = slots.map((s, i) => ({ ...s, kind: slotKind(i, n) })).filter((s) => s.time);
+  let worked = 0, pause = 0, start: number | null = null, lastOut: number | null = null;
+  for (const s of filled) {
+    const t = toMin(s.time);
+    if (IN_KINDS.includes(s.kind)) {
+      if (lastOut !== null && s.kind === "fim_intervalo") pause += t - lastOut;
+      start = t;
+    } else if (start !== null) {
+      worked += t - start;
+      lastOut = t;
+      start = null;
+    }
+  }
+  const ordered = filled.every((s, i) => i === 0 || toMin(filled[i - 1].time) < toMin(s.time));
+
+  function setTime(i: number, v: string) {
+    setError("");
+    setSlots((all) => all.map((s, j) => (j === i ? { ...s, time: v } : s)));
+  }
+  function addPair() {
+    setSlots((all) => [...all.slice(0, -1), { time: "", mark: null }, { time: "", mark: null }, all[all.length - 1]]);
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const bad = slots.findIndex((s) => s.time && !/^\d{2}:\d{2}$/.test(s.time));
+    if (bad >= 0) { setError(`${slotLabel(bad, n)}: horário inválido`); return; }
+    if (!ordered) { setError("Os horários têm de estar em ordem crescente."); return; }
+    if (filled.length && filled[0].kind !== "entrada") { setError("Preencha a entrada."); return; }
+    if (reason.trim().length < 5) { setError("Informe o motivo da correção (pelo menos 5 letras)."); return; }
+    const marks = filled.map((s) => ({ kind: s.kind, at: localToUtcIso(d.date, s.time, tz) }));
+    if (await act("/treatment/day", { user_id: userId, date: d.date, marks, reason: reason.trim() }, `${fmtDay(d.date)}: ${changes} correção(ões) salva(s).`)) onClose();
   }
 
   return (
-    <details className="day-row" id={`dia-${d.date}`} open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
-      <summary>
-        <span className="day-date"><b>{num}</b><small>{week}</small></span>
-        <span className="day-main">
-          <span>
-            <span className={`tag ${d.status}`}>{STATUS[d.status] ?? d.status}</span>
-            {d.justification && <span className="muted small"> {d.justification}</span>}
-            {d.pending.length > 0 && <span className="tag pending" style={{ marginLeft: 4 }}>{d.pending.length} pedido(s)</span>}
-          </span>
-          <span className="muted small day-times">
-            {d.marks.length ? d.marks.map((m, i) => (
-              <span key={i} style={m.voided ? { textDecoration: "line-through", opacity: 0.6 } : undefined}>
-                {i > 0 && " · "}{fmtTime(m.at, tz)}{m.type === "inclusao" ? "*" : ""}
-              </span>
-            )) : "Sem marcações"}
-          </span>
-        </span>
-        <span className="day-num">
-          {d.worked ? fmtMinutes(d.worked) : ""}
-          {d.balance ? <small className={d.balance > 0 ? "pos" : "neg"}>{sign(d.balance)}</small> : null}
-        </span>
-      </summary>
-      <div className="day-body">
-        {d.marks.length > 0 && (
-          <ul className="plain">
-            {d.marks.map((m, i) => (
-              <li key={i} style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
-                <span style={m.voided ? { textDecoration: "line-through", opacity: 0.7 } : undefined}>
-                  <b className="when">{fmtTime(m.at, tz)}</b> {m.label || KIND_LABEL[m.kind] || m.kind}
-                  <span className="muted small">
-                    {m.type === "original" ? ` · ${m.origin}${m.offline ? " (sem internet)" : ""} · NSR ${m.nsr}` : " · incluída"}
-                  </span>
-                </span>
-                {editable && m.type === "original" && !m.voided && voiding !== m.punch_id && (
-                  <button className="link" style={{ minHeight: 32 }} onClick={() => { setVoiding(m.punch_id!); setReason(""); setMode(""); }}>Desconsiderar</button>
-                )}
-                {editable && (m.voided || m.type === "inclusao") && m.adjustment_id && (
-                  <button className="link" style={{ minHeight: 32 }}
-                    onClick={() => act(`/adjustments/${m.adjustment_id}/revoke`, undefined, m.type === "inclusao" ? "Inclusão desfeita." : "A marcação voltou a valer.")}>
-                    Desfazer
-                  </button>
-                )}
-                {(m.voided || m.type === "inclusao") && m.note && (
-                  <span className="muted small" style={{ flexBasis: "100%" }}>
-                    {m.voided ? "Desconsiderada" : "Incluída"}{m.by ? ` por ${m.by}` : ""}: “{m.note}”
-                  </span>
-                )}
-                {voiding === m.punch_id && (
-                  <div style={{ flexBasis: "100%" }}>
-                    <div className="quick" role="group" aria-label="Motivos comuns">
-                      {VOID_REASONS.map((r) => <button type="button" key={r} className="fchip" onClick={() => setReason(r)}>{r}</button>)}
-                    </div>
-                    <label>Motivo<input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
-                    <div className="row">
-                      <button className="danger" disabled={reason.trim().length < 5} onClick={() => voidMark(m)}>Desconsiderar</button>
-                      <button onClick={() => setVoiding(null)}>Voltar</button>
-                    </div>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
+    <dialog ref={ref} className="day-modal" onClose={onClose} aria-labelledby="day-modal-title">
+      <form id="day-edit" onSubmit={save}>
+        <header className="day-modal-head">
+          <div>
+            <h2 id="day-modal-title">{fmtDay(d.date)} <span className={`tag ${d.status}`}>{STATUS[d.status] ?? d.status}</span></h2>
+            {d.planned.length > 0 && <p className="muted small">Escala: {d.planned.map((p) => p.time).join(" · ")}</p>}
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">✕</button>
+        </header>
+
+        {blocked && (
+          <p className="alert info small">
+            {d.pending.map((p) => `${p.kind === "incluir" ? "Pede inclusão" : "Pede desconsiderar"} de ${p.label.toLowerCase()} às ${fmtTime(p.at, tz)}: “${p.reason}”`).join(" · ")}
+            {" "}<Link to="/gestao/aprovacoes">Decida em Aprovações</Link> antes de corrigir o dia.
+          </p>
         )}
-        {d.warnings.map((w) => <p className="warn small" key={w}>⚠ {w}</p>)}
+
+        <div className="mark-grid">
+          {slots.map((s, i) => {
+            const st = status(s, i);
+            return (
+              <label key={i} className={`mark-field${st ? " changed" : ""}`}>
+                <span className="mark-label">{slotLabel(i, n)}{st && <span className="tag mark-tag">{st}</span>}</span>
+                <input inputMode="numeric" maxLength={5} value={s.time} disabled={!canEdit} placeholder={suggest(i) ?? "--:--"}
+                  onChange={(e) => setTime(i, e.target.value.replace(/[^\d:]/g, ""))}
+                  onBlur={(e) => setTime(i, normTime(e.target.value) || (e.target.value ? e.target.value : ""))} />
+                <span className="muted small">{s.mark ? origin(s.mark) : suggest(i) && !s.time ? "Sugestão da escala" : " "}</span>
+              </label>
+            );
+          })}
+        </div>
+        {canEdit && <button type="button" className="link" onClick={addPair}>+ Adicionar intervalo</button>}
+
+        <p className="day-modal-sum small">
+          Trabalhadas <b>{fmtMinutes(worked)}</b>{pause > 0 && <> · Intervalo <b>{fmtMinutes(pause)}</b></>}
+          {!changes && d.balance ? <> · Saldo <b className={d.balance > 0 ? "pos" : "neg"}>{sign(d.balance)}</b></> : null}
+        </p>
+        {!changes && d.warnings.map((w) => <p className="warn small" key={w}>⚠ {w}</p>)}
         {d.absences.map((a) => (
           <p className="small" key={a.absence_id} style={{ margin: "4px 0" }}>
             <span className={`tag ${a.status}`}>{a.status === "pending" ? "Pedido" : "Ausência"}</span> {a.label}{a.minutes ? ` (${fmtMinutes(a.minutes)})` : ""}
           </p>
         ))}
-        {d.pending.length > 0 && (
-          <p className="alert info small" style={{ margin: "6px 0" }}>
-            {d.pending.map((p) => `${p.kind === "incluir" ? "Pede inclusão" : "Pede desconsiderar"} de ${p.label.toLowerCase()} às ${fmtTime(p.at, tz)}: “${p.reason}”`).join(" · ")}
-            {" "}<Link to="/gestao/aprovacoes">Decidir em Aprovações</Link>
-          </p>
-        )}
 
-        {!future && (editable || canJustify) && (
-          <div className="row" style={{ marginTop: 8 }}>
-            {editable && <button className={mode === "incluir" ? "primary" : ""} onClick={() => { setMode(mode === "incluir" ? "" : "incluir"); setVoiding(null); }}>Incluir marcação</button>}
-            {editable && (fillable(d) || (d.warnings.length > 0 && d.status !== "justificada")) && d.date < todayLocal(tz) && (
-              <button className={mode === "preencher" ? "primary" : ""} onClick={() => { setMode(mode === "preencher" ? "" : "preencher"); setVoiding(null); }}>Preencher pela escala</button>
-            )}
-            {canJustify && <button className={mode === "justificar" ? "primary" : ""} onClick={() => { setMode(mode === "justificar" ? "" : "justificar"); setVoiding(null); }}>Justificar o dia</button>}
+        {canEdit && changes > 0 && (
+          <div className="day-modal-reason">
+            <div className="quick" role="group" aria-label="Motivos comuns">
+              {EDIT_REASONS.map((r) => <button type="button" key={r} className={`fchip${reason === r ? " on" : ""}`} onClick={() => setReason(r)}>{r}</button>)}
+            </div>
+            <label>Motivo da correção<input value={reason} maxLength={500} onChange={(e) => { setReason(e.target.value); setError(""); }} placeholder="Esqueceu de bater o retorno" /></label>
           </div>
         )}
-        {mode === "preencher" && <FillForm dates={[d.date]} userId={userId} act={act} onDone={() => setMode("")} />}
-        {mode === "incluir" && <IncludeForm date={d.date} tz={tz} suggested={suggested} userId={userId} act={act} onDone={() => setMode("")} />}
-        {mode === "justificar" && <JustifyForm date={d.date} userId={userId} act={act} onDone={() => setMode("")} />}
+        {error && <p className="alert error small" role="alert">{error}</p>}
+      </form>
+      <div className="day-modal-rest">
+        {panel === "preencher" && <FillForm dates={[d.date]} userId={userId} act={act} onDone={onClose} />}
+        {panel === "justificar" && <JustifyForm date={d.date} userId={userId} act={act} onDone={onClose} />}
         {d.history.length > 0 && <DayHistory events={d.history} tz={tz} />}
+
+        <footer className="day-modal-foot">
+          <div className="row">
+            {canJustify && !future && <button type="button" className="link" onClick={() => setPanel(panel === "justificar" ? "" : "justificar")}>Justificar o dia</button>}
+            {canEdit && past && (fillable(d) || d.warnings.length > 0) && d.status !== "justificada" && (
+              <button type="button" className="link" onClick={() => setPanel(panel === "preencher" ? "" : "preencher")}>Preencher pela escala</button>
+            )}
+          </div>
+          <div className="row">
+            <button type="button" onClick={onClose}>{changes ? "Cancelar" : "Fechar"}</button>
+            {canEdit && changes > 0 && <button form="day-edit" className="primary">Salvar {changes} correção(ões)</button>}
+          </div>
+        </footer>
       </div>
-    </details>
+    </dialog>
   );
 }
 
@@ -368,39 +462,6 @@ function FillForm({ dates, userId, act, onDone, title }: {
         )}
         <button type="button" onClick={onDone}>Cancelar</button>
       </div>
-    </form>
-  );
-}
-
-function IncludeForm({ date, tz, suggested, userId, act, onDone }: {
-  date: string; tz: string; suggested: string; userId: number; act: (p: string, b: object | undefined, ok: string) => Promise<boolean>; onDone: () => void;
-}) {
-  const [kind, setKind] = useState(suggested);
-  const [time, setTime] = useState("");
-  const [reason, setReason] = useState("");
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const ok = await act("/adjustments", { kind: "incluir", user_id: userId, requested_at: localToUtcIso(date, time, tz), punch_kind: kind, reason: reason.trim() },
-      `${KIND_LABEL[kind]} às ${time} incluída.`);
-    if (ok) onDone();
-  }
-
-  return (
-    <form className="card" style={{ marginTop: 8 }} onSubmit={submit} aria-label="Incluir marcação">
-      <div className="grid2 keep">
-        <label>Marcação
-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            {ORDER.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-          </select>
-        </label>
-        <label>Hora<input type="time" required value={time} onChange={(e) => setTime(e.target.value)} /></label>
-      </div>
-      <div className="quick" role="group" aria-label="Motivos comuns">
-        {INCLUDE_REASONS.map((r) => <button type="button" key={r} className="fchip" onClick={() => setReason(r)}>{r}</button>)}
-      </div>
-      <label>Motivo<input required minLength={5} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-      <div className="row"><button className="primary">Incluir</button><button type="button" onClick={onDone}>Cancelar</button></div>
     </form>
   );
 }

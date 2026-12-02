@@ -503,3 +503,22 @@ a.icon-btn { text-decoration: none; font-weight: 700; font-size: 17px; }
 .day-history > summary { cursor: pointer; color: var(--text-muted); min-height: 32px; display: flex; align-items: center; }
 .day-history ol { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--border); }
 .day-history li { display: flex; flex-direction: column; gap: 1px; padding: 4px 0; }
+
+/* Tratamento: a linha do dia abre o modal com os campos de marcação */
+.day-row-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.day-row-btn:hover { background: var(--avatar-bg); }
+.day-modal { width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px 22px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: inherit; }
+.day-modal::backdrop { background: rgba(0, 0, 0, .45); }
+.day-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.day-modal-head h2 { margin: 0; font-size: 1.15rem; }
+.day-modal-head p { margin: 2px 0 0; }
+.mark-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0 6px; }
+.mark-field { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.mark-field.changed { border-color: var(--accent); background: var(--avatar-bg); }
+.mark-field input { font-family: var(--font-display); font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mark-label { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); }
+.mark-tag { font-size: .7rem; color: var(--accent); }
+.day-modal-sum { margin: 8px 0 4px; padding: 8px 12px; border-radius: 8px; background: var(--avatar-bg); font-variant-numeric: tabular-nums; }
+.day-modal-reason { margin-top: 10px; }
+.day-modal-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+@media (max-width: 420px) { .mark-grid { grid-template-columns: minmax(0, 1fr); } }

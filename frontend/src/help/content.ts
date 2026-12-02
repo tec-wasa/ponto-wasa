@@ -610,7 +610,7 @@ export const TOPICS: Topic[] = [
     who: "Gestor, RH e Administração",
     need: ["approvals"],
     where: { path: "/gestao/tratamento", label: "Tratamento" },
-    summary: "Corrigir o mês de uma pessoa por conta própria: incluir batida esquecida, desconsiderar batida errada, justificar o dia e desfazer.",
+    summary: "Corrigir o mês de uma pessoa por conta própria: abrir o dia, ajustar os horários das batidas, justificar ou preencher pela escala.",
     blocks: [
       {
         text: "A batida original nunca é apagada. Cada correção fica com o motivo e o autor, aparece no espelho e nas Solicitações da pessoa, entra no AEJ e fica na auditoria.",
@@ -620,24 +620,23 @@ export const TOPICS: Topic[] = [
         steps: [
           "Gestão > **Tratamento**. Escolha o **Colaborador** e o mês.",
           "Por padrão aparecem os **Dias úteis**. Toque em **Pendências** para ver só os dias com falta, batida faltando ou alerta (o caminho mais rápido), ou em **Todos** para o mês inteiro.",
-          "Toque num dia para abrir as batidas dele.",
+          "Cada dia mostra só os horários que valem. Toque no dia para abrir a janela de correção.",
         ],
       },
       {
-        h: "Incluir uma batida esquecida",
+        h: "Corrigir as batidas do dia",
         steps: [
-          "No dia, toque em **Incluir marcação**.",
-          "Escolha a **Marcação** (Entrada, Intervalo, Retorno do intervalo ou Saída) e a **Hora**.",
-          "Escolha um motivo pronto (Esqueceu de bater, Trabalho externo, Falha no aparelho, Sem internet no momento) ou escreva o seu.",
-          "Toque em **Incluir**.",
+          "A janela mostra os campos **Entrada**, **Saída p/ intervalo**, **Retorno do intervalo** e **Saída**, com o que vale hoje e de onde veio (Aplicativo, Central, Incluída por...).",
+          "Mude o horário que estiver errado, preencha o que faltou ou apague o campo da batida que não deve valer. Pode digitar só os números (0807 vira 08:07). Em dia sem batida, os campos vazios mostram em cinza o horário da escala.",
+          "As horas trabalhadas e o intervalo se recalculam na hora. Cada campo mudado fica destacado.",
+          "Escolha um motivo pronto (Esqueceu de bater, Batida errada, Falha no aparelho, Trabalho externo) ou escreva o seu e toque em **Salvar**. O motivo vale para todas as correções do dia.",
+          "Saiu e voltou mais de uma vez? Toque em **+ Adicionar intervalo** para ganhar mais dois campos.",
         ],
       },
       {
-        h: "Desconsiderar uma batida errada",
-        steps: [
-          "Na batida, toque em **Desconsiderar**.",
-          "Escolha o motivo (Batida duplicada, Batida por engano, Batida fora do horário real) ou escreva.",
-          "Toque em **Desconsiderar** para confirmar. A batida continua visível, riscada, com o motivo e o autor.",
+        list: [
+          "Por baixo, nada some: a batida original que mudou de horário ou foi apagada fica **desconsiderada** (Portaria 671) e o horário novo entra como inclusão. Isso só aparece no **Histórico do dia** e no AEJ, para a tela ficar limpa.",
+          "Para voltar atrás, abra o dia e coloque o horário antigo de novo: o histórico mostra qual era.",
         ],
       },
       {
@@ -659,21 +658,17 @@ export const TOPICS: Topic[] = [
       },
       {
         list: [
-          "Ficam de fora: folga e feriado, dia justificado, dia com pedido pendente (decida em Aprovações), mês fechado e dias em que as batidas não combinam com a escala (por exemplo, entrada à tarde): esses você completa com **Incluir marcação**.",
+          "Ficam de fora: folga e feriado, dia justificado, dia com pedido pendente (decida em Aprovações), mês fechado e dias em que as batidas não combinam com a escala (por exemplo, entrada à tarde): esses você completa à mão, nos campos do dia.",
           "Com intervalo pré-assinalado, entram só a entrada e a saída. Cada marcação incluída aparece no histórico do dia e pode ser desfeita.",
         ],
       },
       {
-        h: "Desfazer",
-        text: "Ao lado de cada batida incluída ou desconsiderada aparece o link **Desfazer**: a inclusão sai do cálculo, ou a batida desconsiderada volta a valer. A correção fica registrada como desfeita. Só é possível enquanto o mês estiver aberto.",
-      },
-      {
         h: "Pedidos pendentes",
-        text: "Se a pessoa já pediu correção para aquele dia, o pedido aparece em destaque com o link **Decidir em Aprovações**.",
+        text: "Se a pessoa já pediu correção para aquele dia, o dia mostra a etiqueta do pedido e a janela traz o link **Decida em Aprovações**: os campos ficam travados até o pedido ser decidido.",
       },
       {
         h: "Histórico do dia",
-        text: "No fim de cada dia, **Histórico do dia** mostra tudo o que mudou nele: quem incluiu, desconsiderou ou desfez uma batida, quem pediu e quem aprovou ou recusou, as justificativas lançadas e as inconsistências resolvidas, com data, hora e motivo. Vem da trilha de auditoria; o motivo das ausências não aparece, por poder conter dado de saúde.",
+        text: "Na janela do dia, **Histórico do dia** mostra tudo o que mudou nele: quem incluiu, desconsiderou ou desfez uma batida, quem pediu e quem aprovou ou recusou, as justificativas lançadas e as inconsistências resolvidas, com data, hora e motivo. Vem da trilha de auditoria; o motivo das ausências não aparece, por poder conter dado de saúde.",
       },
       {
         warn: "Mês fechado não aceita correções: reabra em Empresa > Fechamento. Uma correção da gestão não é decidida por ninguém: ela já entra aprovada.",
