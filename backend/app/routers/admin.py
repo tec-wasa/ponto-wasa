@@ -24,6 +24,8 @@ from ..models import (
     KioskTicket,
     Punch,
     PunchPhoto,
+    PunchReminder,
+    PushSubscription,
     Schedule,
     User,
     top_role,
@@ -274,6 +276,8 @@ def delete_user(user_id: int, request: Request, actor: User = Depends(require("p
         raise HTTPException(409, "Esta pessoa é gestora de outras. Troque o gestor delas antes de excluir.")
     snapshot = {"name": user.name, "email": user.email, "role": user.role}
     db.query(KioskTicket).filter(KioskTicket.user_id == user.id).delete()
+    db.query(PushSubscription).filter(PushSubscription.user_id == user.id).delete()
+    db.query(PunchReminder).filter(PunchReminder.user_id == user.id).delete()
     db.query(InconsistencyResolution).filter(InconsistencyResolution.user_id == user.id).delete()  # só "resolvido" de faltas
     db.query(InconsistencyResolution).filter(InconsistencyResolution.resolved_by == user.id).update({"resolved_by": None})
     if arp.in_rep(user):  # quem já foi desativado (ou não registra ponto) já está fora do REP-P

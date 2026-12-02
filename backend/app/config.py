@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     signing_p12_path: str = ""
     signing_p12_password: str = ""
 
+    # Lembrete de batida (notificação Web Push): a aplicação confere a cada minuto quem passou do horário sem bater.
+    reminders_enabled: bool = True
+
     # Sincronismo com a Hora Legal Brasileira (Anexo IX, item 2: variação máxima de 30 s).
     clock_check_enabled: bool = False
     # Registro off-line (Anexo IX, itens 4 e 5): o PWA guarda a marcação no aparelho e a envia depois.

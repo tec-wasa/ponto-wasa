@@ -257,6 +257,33 @@ class Absence(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class PushSubscription(Base):
+    """Aparelho que aceitou notificações (Web Push) para o lembrete de batida. Sair do lembrete apaga a linha."""
+    __tablename__ = "push_subscriptions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    origin: Mapped[str] = mapped_column(String(200))  # endereço do app (vai no "sub" do VAPID)
+    device: Mapped[str | None] = mapped_column(String(200), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class PunchReminder(Base):
+    """Lembrete de batida já enviado (um por pessoa, dia e marcação): evita repetir, mesmo com mais de um processo."""
+    __tablename__ = "punch_reminders"
+    __table_args__ = (UniqueConstraint("user_id", "day", "kind"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(20))
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class AbsenceReason(Base):
     """Motivo de ausência da empresa (ver services/reasons.py): os do sistema, quando a empresa os edita, e os próprios.
 

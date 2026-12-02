@@ -9,6 +9,7 @@ import { type Kind, SLOT_LABEL, currentCycle, isDayClosed, nextKind, remainingKi
 import { QUEUE_EVENT, notifyQueue, runSync } from "../sync";
 import type { Punch as PunchT } from "../types";
 import { ReceiptTicket } from "../ReceiptTicket";
+import { ReminderCard } from "../Reminder";
 import { fmtDateTime, fmtTime, localDate, parseUtc } from "../util";
 import { SignaturePrompt } from "./Signatures";
 
@@ -388,6 +389,8 @@ export default function Punch({ online }: { online: boolean }) {
         </ul>
       </section>
       {ticket && <ReceiptTicket day={ticket} onClose={() => setTicket(null)} />}
+
+      <ReminderCard compact />
 
       {company?.photo_enabled && !user?.photo_consent_at && !skipPhoto && (
         <div className="alert info noprint" style={{ marginBottom: 14 }}>

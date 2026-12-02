@@ -226,7 +226,7 @@ export const TOPICS: Topic[] = [
     who: "Quem registra ponto",
     need: ["punch"],
     where: { path: "/", label: "Ponto" },
-    summary: "As quatro batidas do dia, sair sem intervalo, comprovante de cada batida, localização e foto.",
+    summary: "As quatro batidas do dia, sair sem intervalo, comprovante, lembrete de batida, localização e foto.",
     blocks: [
       {
         h: "Passo a passo",
@@ -250,6 +250,21 @@ export const TOPICS: Topic[] = [
       {
         h: "Comprovante",
         text: "Toque em **Comprovante** na lista Hoje (ou, para dias anteriores, em Registros > Comprovantes das últimas batidas) para ver o comprovante do dia: uma imagem com a empresa, o seu nome e CPF e cada batida com horário, NSR e código de segurança. Use **Salvar imagem** ou **Compartilhar** para guardar. O comprovante oficial é o **PDF assinado** com certificado ICP-Brasil (Portaria 671, art. 80): quando a empresa tiver configurado o certificado, os links do PDF de cada batida aparecem logo abaixo da imagem.",
+      },
+      {
+        h: "Lembrete de batida",
+        steps: [
+          "Na tela **Ponto**, toque em **Ligar lembrete** (ou vá em **Minha conta > Lembrete de batida > Ligar neste aparelho**) e permita as notificações.",
+          "Se passar 10 minutos do horário da sua escala (entrada, intervalo, retorno ou saída) e a batida não tiver sido feita, o aparelho recebe um aviso. Tocar no aviso abre o Ponto.",
+          "Vem um aviso por batida. Não avisa em folga, feriado, férias ou outra ausência lançada.",
+          "Em **Minha conta** dá para **Mandar um teste** e **Desligar**. O lembrete vale por aparelho: ligue em cada um que você usa.",
+        ],
+      },
+      {
+        list: [
+          "No **iPhone**, o lembrete só funciona com o Ponto instalado na tela de início (Safari > Compartilhar > Adicionar à Tela de Início).",
+          "Se as notificações estiverem bloqueadas, libere nas permissões do site no navegador.",
+        ],
       },
       {
         h: "Localização e foto",

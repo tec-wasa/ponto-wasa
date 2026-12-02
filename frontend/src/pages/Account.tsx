@@ -4,6 +4,7 @@ import { useAuth } from "../auth";
 import { ROLE_LABEL, initials } from "../util";
 import { GoogleButton, googleSignOut, useConfig } from "../google";
 import MyBadge from "./MyBadge";
+import { ReminderCard } from "../Reminder";
 
 interface Tokens { access_token: string; refresh_token: string }
 
@@ -49,6 +50,7 @@ export default function Account() {
             Segurança{twoFactor?.enabled ? " · 2FA ativo" : ""}
           </p>
           {passwords && <TwoFactor />}
+          {can("punch") && <ReminderCard />}
           {can("punch") && <MyBadge />}
         </>
       )}

@@ -35,6 +35,7 @@ from .models import (
     MirrorSignature,
     Punch,
     PunchPhoto,
+    PunchReminder,
     User,
 )
 
@@ -79,6 +80,8 @@ def clean_company(conn, db: Session, company: Company, cut: date) -> dict:
     conn.execute(delete(Closing).where(Closing.company_id == cid, Closing.month < month))
     conn.execute(delete(MirrorSignature).where(MirrorSignature.company_id == cid, MirrorSignature.month < month))
     conn.execute(delete(KioskTicket).where(KioskTicket.company_id == cid, KioskTicket.created_at < cut_utc))
+    conn.execute(delete(PunchReminder).where(PunchReminder.day < cut, PunchReminder.user_id.in_(
+        select(User.id).where(User.company_id == cid))))
     conn.execute(update(User).where(User.company_id == cid, User.hour_bank_start.is_not(None), User.hour_bank_start < cut)
                  .values(hour_bank_start=cut))
     conn.execute(delete(Punch).where(Punch.id.in_(punch_ids)))

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -27,12 +28,13 @@ from .routers import (
     payroll,
     photos,
     punches,
+    push,
     reasons,
     reports,
     signatures,
     workflow,
 )
-from .services import arp
+from .services import arp, reminders
 
 API_PREFIX = "/api"
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -50,7 +52,10 @@ def _service_event(code: str) -> None:
 async def lifespan(app: FastAPI):
     init_schema()  # só em SQLite/dev; com PostgreSQL rode `alembic upgrade head`
     _service_event(arp.EVENT_AVAILABLE)  # ARP tipo 6, evento 07: disponibilidade de serviço
+    task = asyncio.create_task(reminders.loop(SessionLocal)) if settings.reminders_enabled else None
     yield
+    if task:
+        task.cancel()
     _service_event(arp.EVENT_UNAVAILABLE)  # evento 08 (melhor esforço: quedas abruptas não deixam registro)
 
 
@@ -62,7 +67,7 @@ app = FastAPI(
 )
 observability.install(app)
 
-for r in (auth.router, admin.router, punches.router, workflow.router, exports.router, panel.router, absences.router, reports.router, photos.router, kiosk.router, holidays.router, imports.router, inconsistencies.router, payroll.router, signatures.router, reasons.router):
+for r in (auth.router, admin.router, punches.router, workflow.router, exports.router, panel.router, absences.router, reports.router, photos.router, kiosk.router, holidays.router, imports.router, inconsistencies.router, payroll.router, signatures.router, reasons.router, push.router):
     app.include_router(r, prefix=API_PREFIX)
 
 

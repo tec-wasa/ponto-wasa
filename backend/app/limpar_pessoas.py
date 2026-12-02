@@ -31,6 +31,8 @@ from .models import (
     NsrCounter,
     Punch,
     PunchPhoto,
+    PunchReminder,
+    PushSubscription,
     User,
 )
 from .services.arp import GENESIS, punch_hash
@@ -127,6 +129,8 @@ def main() -> None:
             conn.execute(delete(Absence).where(Absence.user_id.in_(drop_ids)))
             conn.execute(delete(HourBankEntry).where(HourBankEntry.user_id.in_(drop_ids)))
             conn.execute(delete(KioskTicket).where(KioskTicket.user_id.in_(drop_ids)))
+            conn.execute(delete(PushSubscription).where(PushSubscription.user_id.in_(drop_ids)))
+            conn.execute(delete(PunchReminder).where(PunchReminder.user_id.in_(drop_ids)))
             conn.execute(delete(Punch).where(Punch.user_id.in_(drop_ids)))
             conn.execute(delete(User).where(User.id.in_(drop_ids)))
 
