@@ -29,3 +29,6 @@ ensaio/
 
 # Planilhas de importação com dados pessoais (CPF): nunca vão para o Git
 importacao/
+
+# dados pessoais da migração do sistema anterior (não versionar)
+migracao/

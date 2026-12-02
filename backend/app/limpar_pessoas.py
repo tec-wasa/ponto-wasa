@@ -51,6 +51,23 @@ def _set_triggers(conn, enabled: bool) -> None:
                 conn.execute(text(s))
 
 
+def renumber_nsr(conn, db: Session, company_id: int) -> int:
+    """Renumera o NSR (contínuo entre marcações e eventos), refaz a cadeia de hashes e ajusta o contador. Devolve o último NSR."""
+    punches = db.execute(select(Punch).where(Punch.company_id == company_id).order_by(Punch.nsr)).scalars().all()
+    events = db.execute(select(ArpEvent).where(ArpEvent.company_id == company_id).order_by(ArpEvent.nsr)).scalars().all()
+    seq = sorted([("p", p.nsr, p) for p in punches] + [("e", e.nsr, e) for e in events], key=lambda t: t[1])
+    prev = GENESIS
+    for new_nsr, (kind, _old, row) in enumerate(seq, start=1):
+        if kind == "e":
+            conn.execute(update(ArpEvent).where(ArpEvent.id == row.id).values(nsr=new_nsr))
+            continue
+        digest = punch_hash(new_nsr, row.cpf, row.occurred_at, row.recorded_at, row.tz_offset_min, row.collector, row.offline, prev)
+        conn.execute(update(Punch).where(Punch.id == row.id).values(nsr=new_nsr, prev_hash=prev, hash=digest))
+        prev = digest
+    conn.execute(update(NsrCounter).where(NsrCounter.company_id == company_id).values(last_nsr=len(seq), last_hash=prev))
+    return len(seq)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manter", action="append", required=True, help="parte do nome da pessoa a manter (repita para várias)")
@@ -116,23 +133,11 @@ def main() -> None:
             # renumera o NSR (contínuo entre marcações e eventos) e refaz a cadeia de hashes
             company_ids = db.execute(select(User.company_id).distinct()).scalars().all() or []
             for company_id in company_ids:
-                punches = db.execute(select(Punch).where(Punch.company_id == company_id).order_by(Punch.nsr)).scalars().all()
-                events = db.execute(select(ArpEvent).where(ArpEvent.company_id == company_id).order_by(ArpEvent.nsr)).scalars().all()
-                seq = sorted([("p", p.nsr, p) for p in punches] + [("e", e.nsr, e) for e in events], key=lambda t: t[1])
-                prev = GENESIS
-                for new_nsr, (kind, _old, row) in enumerate(seq, start=1):
-                    if kind == "e":
-                        conn.execute(update(ArpEvent).where(ArpEvent.id == row.id).values(nsr=new_nsr))
-                        continue
-                    digest = punch_hash(new_nsr, row.cpf, row.occurred_at, row.recorded_at, row.tz_offset_min, row.collector,
-                                        row.offline, prev)
-                    conn.execute(update(Punch).where(Punch.id == row.id).values(nsr=new_nsr, prev_hash=prev, hash=digest))
-                    prev = digest
-                conn.execute(update(NsrCounter).where(NsrCounter.company_id == company_id).values(last_nsr=len(seq), last_hash=prev))
+                total = renumber_nsr(conn, db, company_id)
                 conn.execute(AuditLog.__table__.insert().values(
                     company_id=company_id, actor_id=None, action="cleanup", entity="users", entity_id=None,
                     before={"removidos": [{"id": u.id, "name": u.name} for u in drop]},
-                    after={"mantidos": [u.name for u in keep], "nsr_renumerado": len(seq)}, ip="manutencao",
+                    after={"mantidos": [u.name for u in keep], "nsr_renumerado": total}, ip="manutencao",
                     at=datetime.now(UTC).replace(tzinfo=None)))
         finally:
             _set_triggers(conn, True)

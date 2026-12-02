@@ -82,6 +82,25 @@ docker compose run --rm -e PONTO_DATABASE_URL=postgresql+psycopg://ponto_app:<se
 Depois aponte a aplicação para o novo banco (ou renomeie os bancos). **Teste a restauração periodicamente**:
 backup que nunca foi restaurado não é backup.
 
+## Virada do sistema anterior
+
+Para começar do zero numa data e trazer o último mês do sistema anterior (rode na pasta `deploy`, com os dois arquivos de compose):
+
+1. **Backup antes** (o serviço `backup` faz um a cada hora; para um na hora: `docker compose exec -e BACKUP_ONCE=true backup bash /scripts/backup.sh`).
+2. Apagar o histórico anterior à data (simulação primeiro; depois repita com `--aplicar`). Roda como dono do banco:
+   ```bash
+   docker compose exec -e PONTO_OWNER_DATABASE_URL="postgresql+psycopg://ponto_owner:$(grep ^OWNER_DB_PASSWORD .env | cut -d= -f2-)@db:5432/ponto"      app python -m app.limpar_antes --data 2026-12-01
+   ```
+   Saem marcações, fotos, tratamentos, ausências, lançamentos do banco, fechamentos e assinaturas anteriores à data; o NSR das
+   marcações que ficam é renumerado (comprovantes já emitidos com o NSR antigo deixam de bater). Cadastros, eventos do AFD e a
+   auditoria ficam.
+3. Importar o mês antigo (JSON com batidas, férias/atestados e saldo do banco; só entra quem for achado pelo CPF):
+   ```bash
+   docker compose exec -T app python -m app.importar_sistema_anterior - < ~/novembro-2026.json            # simulação
+   docker compose exec -T app python -m app.importar_sistema_anterior - --aplicar < ~/novembro-2026.json  # grava
+   ```
+4. `docker compose exec app python -m app.integrity` deve terminar com código 0.
+
 ## Segurança operacional
 
 - Só as portas 80/443 ficam abertas; o banco não publica porta.
