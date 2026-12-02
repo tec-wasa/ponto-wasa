@@ -522,3 +522,7 @@ a.icon-btn { text-decoration: none; font-weight: 700; font-size: 17px; }
 .day-modal-reason { margin-top: 10px; }
 .day-modal-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 @media (max-width: 420px) { .mark-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Comprovante do dia em imagem (para salvar ou compartilhar) */
+.ticket-modal { width: min(440px, calc(100vw - 24px)); }
+.ticket-img { display: block; width: 100%; max-width: 380px; margin: 10px auto 0; border: 1px solid var(--border); border-radius: 8px; }

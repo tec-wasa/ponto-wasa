@@ -3,7 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, blobUrl, download } from "../api";
 import { useAuth } from "../auth";
 import type { Mirror as MirrorT, MirrorDay, Punch, User } from "../types";
-import { KIND_LABEL, currentMonth, fmtDateTimeMin, fmtMinutes, fmtMonth, shiftMonth } from "../util";
+import { ReceiptTicket } from "../ReceiptTicket";
+import { KIND_LABEL, currentMonth, fmtDateTimeMin, fmtMinutes, fmtMonth, localDate, shiftMonth } from "../util";
 
 const STATUS: Record<string, string> = {
   ok: "Regular", folga: "Folga", falta: "Falta", incompleto: "Incompleto", hoje: "Hoje", futuro: "—",
@@ -40,6 +41,7 @@ export default function Mirror({ mode = "self" }: { mode?: "self" | "team" }) {
   const [target, setTarget] = useState<number | "">(Number(params.get("user")) || "");
   const [data, setData] = useState<MirrorT | null>(null);
   const [error, setError] = useState("");
+  const [ticket, setTicket] = useState<string | null>(null); // dia do comprovante aberto
   const [loading, setLoading] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [view, setView] = useState<View>("uteis");
@@ -89,14 +91,6 @@ export default function Mirror({ mode = "self" }: { mode?: "self" | "team" }) {
     }
   }
 
-  async function receiptPdf(p: Punch) {
-    setError("");
-    try {
-      await download(`/punches/${p.id}/receipt.pdf`, `comprovante-NSR${p.nsr}.pdf`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Erro ao baixar o comprovante");
-    }
-  }
 
   async function officialPdf(modelo: "folha" | "detalhado") {
     setPdfBusy(true);
@@ -278,12 +272,14 @@ export default function Mirror({ mode = "self" }: { mode?: "self" | "team" }) {
                   {KIND_LABEL[p.kind] ?? p.kind}
                   <span className="muted small"> · {fmtDateTimeMin(p.occurred_at, tz)} · NSR {p.nsr} · {p.origin}{p.offline ? " · sem internet" : ""}</span>
                 </span>
-                <button className="link" style={{ minHeight: 36 }} onClick={() => receiptPdf(p)} aria-label={`Baixar comprovante de ${KIND_LABEL[p.kind]} do NSR ${p.nsr}`}>PDF</button>
+                <button className="link" style={{ minHeight: 36 }} onClick={() => setTicket(localDate(p.occurred_at, tz))}
+                  aria-label={`Ver o comprovante de ${KIND_LABEL[p.kind]} do NSR ${p.nsr}`}>Comprovante</button>
               </li>
             ))}
           </ul>
         </section>
       )}
+      {ticket && <ReceiptTicket day={ticket} onClose={() => setTicket(null)} />}
     </>
   );
 }

@@ -65,6 +65,11 @@ export function currentMonth(tz: string): string {
   return parts.slice(0, 7);
 }
 
+/** Dia local (AAAA-MM-DD) de um instante UTC no fuso `tz`. */
+export function localDate(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(parseUtc(iso));
+}
+
 export function todayLocal(tz: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
 }

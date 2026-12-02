@@ -269,7 +269,7 @@ class PunchOut(ORM):
 
 
 class ReceiptOut(BaseModel):
-    """Comprovante de Registro de Ponto do Trabalhador (Art. 79). O PDF assinado (Art. 80) ainda é pendente."""
+    """Comprovante de Registro de Ponto do Trabalhador (Art. 79). O PDF assinado (Art. 80) sai em /punches/{id}/receipt.pdf."""
     title: str
     employer: str
     cnpj: str
@@ -282,6 +282,9 @@ class ReceiptOut(BaseModel):
     kind: str
     occurred_at_local: str
     hash: str
+    punch_id: int | None = None
+    pdf_available: bool = False  # dá para baixar o PDF (assinado, ou de teste no modo de ensaio)
+    pdf_signed: bool = False  # o PDF sai assinado com o certificado ICP-Brasil
 
 
 class AdjustmentIn(BaseModel):

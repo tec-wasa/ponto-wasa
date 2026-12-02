@@ -153,6 +153,29 @@ def test_recent_receipts_cover_last_48_hours(client, world, db):
     assert len(client.get("/receipts?hours=120", headers=world["emp"]).json()) == 2
 
 
+def test_day_receipts(client, world, db, monkeypatch):
+    """O ticket do dia: as batidas do próprio trabalhador naquele dia, com o aviso de PDF disponível ou não."""
+    from datetime import date as _date
+
+    from app.config import settings
+    first = client.post("/punches", headers=world["emp"], json={}).json()
+    emp = db.get(User, world["ids"]["emp"])
+    register_punch(db, emp, kind="saida", occurred_at=past(3), enforce_sequence=False)
+    db.commit()
+    from zoneinfo import ZoneInfo
+
+    from app.models import Company
+    today = datetime.now(ZoneInfo(db.get(Company, emp.company_id).timezone)).date()
+    rows = client.get(f"/receipts/day?day={today}", headers=world["emp"]).json()
+    local_today = {r["occurred_at_local"][:10] for r in rows}
+    assert len(rows) >= 1 and rows[0]["punch_id"] == first["id"] and len(local_today) == 1
+    assert rows[0]["pdf_signed"] is False  # sem certificado nos testes
+    monkeypatch.setattr(settings, "allow_missing_inpi", False)
+    assert client.get(f"/receipts/day?day={today}", headers=world["emp"]).json()[0]["pdf_available"] is False
+    assert client.get(f"/receipts/day?day={_date(2020, 1, 1)}", headers=world["emp"]).json() == []
+    assert client.get(f"/receipts/day?day={today}", headers=world["other"]).json() == []  # só as próprias
+
+
 def test_server_time_endpoint(client, world):
     r = client.get("/time")
     assert r.status_code == 200 and r.json()["utc"].endswith("Z")

@@ -249,7 +249,7 @@ export const TOPICS: Topic[] = [
       },
       {
         h: "Comprovante",
-        text: "Cada batida gera um comprovante oficial em PDF, com o NSR (número sequencial do registro). Baixe pelo link **Comprovante** na lista Hoje ou, para dias anteriores, em Registros > Comprovantes das últimas batidas.",
+        text: "Toque em **Comprovante** na lista Hoje (ou, para dias anteriores, em Registros > Comprovantes das últimas batidas) para ver o comprovante do dia: uma imagem com a empresa, o seu nome e CPF e cada batida com horário, NSR e código de segurança. Use **Salvar imagem** ou **Compartilhar** para guardar. O comprovante oficial é o **PDF assinado** com certificado ICP-Brasil (Portaria 671, art. 80): quando a empresa tiver configurado o certificado, os links do PDF de cada batida aparecem logo abaixo da imagem.",
       },
       {
         h: "Localização e foto",
@@ -357,7 +357,7 @@ export const TOPICS: Topic[] = [
         list: [
           "**Folha de ponto (PDF)**: uma página A4 com o mês, para conferir e assinar.",
           "**Espelho detalhado (com NSR)**: versão completa, com o número de cada registro.",
-          "**Comprovantes das últimas batidas**: o PDF de cada batida, no fim da tela.",
+          "**Comprovantes das últimas batidas**: o comprovante do dia de cada batida (imagem e, quando houver certificado, o PDF assinado), no fim da tela.",
         ],
       },
     ],

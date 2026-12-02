@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api, download } from "../api";
+import { ApiError, api } from "../api";
 import { useAuth } from "../auth";
 import CameraCapture from "../CameraCapture";
 import PunchSide from "./PunchSide";
@@ -8,7 +8,8 @@ import { type QueuedPunch, canPunchOffline, enqueue, hoursLeft, loadQueue, loadS
 import { type Kind, SLOT_LABEL, currentCycle, isDayClosed, nextKind, remainingKinds, situation } from "../sequence";
 import { QUEUE_EVENT, notifyQueue, runSync } from "../sync";
 import type { Punch as PunchT } from "../types";
-import { fmtDateTime, fmtTime, parseUtc } from "../util";
+import { ReceiptTicket } from "../ReceiptTicket";
+import { fmtDateTime, fmtTime, localDate, parseUtc } from "../util";
 import { SignaturePrompt } from "./Signatures";
 
 /** 01 = aplicativo mobile (PWA instalado); 02 = navegador. */
@@ -54,6 +55,7 @@ export default function Punch({ online }: { online: boolean }) {
   const [skew, setSkew] = useState(() => loadSkew(localStorage)?.ms ?? 0);
   const [now, setNow] = useState(() => new Date());
   const [punches, setPunches] = useState<PunchT[]>([]);
+  const [ticket, setTicket] = useState<string | null>(null); // dia do comprovante aberto
   const [queue, setQueue] = useState<QueuedPunch[]>(() => (user ? loadQueue(localStorage, user.id) : []));
   const [hasBreak, setHasBreak] = useState(() => {
     try {
@@ -180,14 +182,6 @@ export default function Punch({ online }: { online: boolean }) {
     }
   }
 
-  async function downloadReceipt(punchId: number, nsr: number) {
-    setError("");
-    try {
-      await download(`/punches/${punchId}/receipt.pdf`, `comprovante-NSR${nsr}.pdf`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Erro ao baixar o comprovante");
-    }
-  }
 
   /** Guarda a marcação no aparelho. Devolve false (com o motivo na tela) se não for possível. */
   function queueOffline(coords: Coords, kind: Kind, photo: string | null): boolean {
@@ -385,14 +379,15 @@ export default function Punch({ online }: { online: boolean }) {
               <span className="side">
                 <span className="when">{r.time ?? "—"}</span>
                 {r.punch && (
-                  <button className="link" onClick={() => downloadReceipt(r.punch!.id, r.punch!.nsr)}
-                    aria-label={`Baixar comprovante de ${r.label} (NSR ${r.punch.nsr})`}>Comprovante</button>
+                  <button className="link" onClick={() => setTicket(localDate(r.punch!.occurred_at, tz))}
+                    aria-label={`Ver o comprovante de ${r.label} (NSR ${r.punch.nsr})`}>Comprovante</button>
                 )}
               </span>
             </li>
           ))}
         </ul>
       </section>
+      {ticket && <ReceiptTicket day={ticket} onClose={() => setTicket(null)} />}
 
       {company?.photo_enabled && !user?.photo_consent_at && !skipPhoto && (
         <div className="alert info noprint" style={{ marginBottom: 14 }}>

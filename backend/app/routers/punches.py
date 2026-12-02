@@ -126,7 +126,8 @@ def _receipt(company: Company, owner: User, p: Punch) -> ReceiptOut:
         title="Comprovante de Registro de Ponto do Trabalhador", employer=company.name, cnpj=company.cnpj,
         caepf_cno=company.caepf or company.cno, workplace=company.workplace, inpi=settings.inpi_number,
         employee=owner.name, cpf=p.cpf, nsr=p.nsr, kind=p.kind,
-        occurred_at_local=local.strftime("%d/%m/%Y %H:%M:%S"), hash=p.hash,
+        occurred_at_local=local.strftime("%d/%m/%Y %H:%M:%S"), hash=p.hash, punch_id=p.id,
+        pdf_available=signing.is_configured() or settings.allow_missing_inpi, pdf_signed=signing.is_configured(),
     )
 
 
@@ -169,6 +170,17 @@ def recent_receipts(hours: int = Query(48, ge=1, le=720), user: User = Depends(g
     rows = db.execute(
         select(Punch).where(Punch.user_id == user.id, Punch.occurred_at >= since).order_by(Punch.nsr.desc())
     ).scalars().all()
+    return [_receipt(company, user, p) for p in rows]
+
+
+@router.get("/receipts/day", response_model=list[ReceiptOut])
+def day_receipts(day: date, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Comprovantes de um dia do próprio trabalhador (o "ticket" do dia, que o app desenha como imagem)."""
+    company = db.get(Company, user.company_id)
+    zone = ZoneInfo(company.timezone)
+    lo = datetime(day.year, day.month, day.day, tzinfo=zone).astimezone(UTC).replace(tzinfo=None)
+    rows = db.execute(select(Punch).where(Punch.user_id == user.id, Punch.occurred_at >= lo, Punch.occurred_at < lo + timedelta(days=1))
+                      .order_by(Punch.occurred_at)).scalars().all()
     return [_receipt(company, user, p) for p in rows]
 
 
