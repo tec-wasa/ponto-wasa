@@ -76,6 +76,9 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(self.registration.showNotification(data.title || "Ponto", {
     body: data.body || "", tag: data.tag || "ponto", renotify: true, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png",
+    // Para chamar atenção: fica na tela até ser tocado, vibra em padrão longo (Android) e pede som. O som em si é do
+    // sistema (canal de notificação do Chrome/app instalado): o Web Push não aceita som próprio.
+    requireInteraction: true, silent: false, vibrate: [500, 200, 500, 200, 500, 200, 800],
     data: { url: data.url || "/" },
   }));
 });
