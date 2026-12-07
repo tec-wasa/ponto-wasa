@@ -256,7 +256,7 @@ export const TOPICS: Topic[] = [
         steps: [
           "Na tela **Ponto**, toque em **Ligar lembrete** (ou vá em **Minha conta > Lembrete de batida > Ligar neste aparelho**) e permita as notificações.",
           "Se passar 10 minutos do horário da sua escala (entrada, intervalo, retorno ou saída) e a batida não tiver sido feita, o aparelho recebe um aviso. Tocar no aviso abre o Ponto.",
-          "Vem um aviso por batida. Não avisa em folga, feriado, férias ou outra ausência lançada.",
+          "Se continuar sem a batida, o aviso se repete a cada 10 minutos, até 3 vezes, e para assim que você bate o ponto. Não avisa em folga, feriado, férias ou outra ausência lançada.",
           "Em **Minha conta** dá para **Mandar um teste** e **Desligar**. O lembrete vale por aparelho: ligue em cada um que você usa.",
         ],
       },

@@ -274,7 +274,8 @@ class PushSubscription(Base):
 
 
 class PunchReminder(Base):
-    """Lembrete de batida já enviado (um por pessoa, dia e marcação): evita repetir, mesmo com mais de um processo."""
+    """Lembrete de batida já enviado (uma linha por pessoa, dia e marcação): `sends` conta os avisos e `sent_at` guarda o último,
+    para repetir a cada REPEAT minutos até MAX_SENDS, mesmo com mais de um processo rodando."""
     __tablename__ = "punch_reminders"
     __table_args__ = (UniqueConstraint("user_id", "day", "kind"),)
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -282,6 +283,7 @@ class PunchReminder(Base):
     day: Mapped[date] = mapped_column(Date)
     kind: Mapped[str] = mapped_column(String(20))
     sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    sends: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 
 class AbsenceReason(Base):

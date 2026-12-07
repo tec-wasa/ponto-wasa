@@ -5,15 +5,18 @@ Regras:
 - só em dia de trabalho previsto (escala cíclica e feriados considerados) e sem ausência no dia;
 - para cada marcação prevista (entrada, intervalo, retorno, saída; intervalo pré-assinalado: só entrada e saída), se já
   passaram `DELAY` minutos do horário e a pessoa ainda não tem aquela quantidade de batidas no dia, vai UM aviso;
+- se a batida continua faltando, o aviso se repete a cada `REPEAT` minutos, até `MAX_SENDS` avisos no total, e para na hora
+  em que a batida é feita;
 - depois de `WINDOW` minutos sem aviso possível (servidor fora do ar, por exemplo) aquele lembrete é deixado para lá;
-- cada lembrete sai uma vez por pessoa, dia e marcação (`punch_reminders`), mesmo com mais de um processo rodando.
+- a contagem fica em `punch_reminders` (uma linha por pessoa, dia e marcação) e a troca é atômica: com mais de um processo
+  rodando, cada aviso sai uma vez só.
 """
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,6 +28,8 @@ from .punching import KIND_LABEL
 
 DELAY = 10  # minutos depois do horário da escala
 WINDOW = 50  # até quando ainda vale avisar (minutos depois do DELAY)
+REPEAT = 10  # minutos entre um aviso e o seguinte, enquanto a batida não é feita
+MAX_SENDS = 3  # avisos por marcação, contando o primeiro
 log = logging.getLogger("ponto.reminders")
 
 LABEL = {"entrada": "a entrada", "inicio_intervalo": "a saída para o intervalo", "fim_intervalo": "o retorno do intervalo",
@@ -53,9 +58,31 @@ def due(db: Session, company: Company, user: User, now: datetime) -> tuple[str, 
     return None
 
 
-def message(kind: str, hhmm: str, day: str) -> dict:
-    return {"title": "Lembrete de ponto", "body": f"Passou do horário d{LABEL[kind][0]} {LABEL[kind][2:]} ({hhmm}) e a batida não foi "
+def message(kind: str, hhmm: str, day: str, n: int = 1) -> dict:
+    """`n`: qual aviso é (1 = o primeiro). A mesma `tag` faz o novo aviso substituir o anterior e tocar de novo (renotify)."""
+    title = "Lembrete de ponto" if n == 1 else f"Lembrete de ponto ({n}º aviso)"
+    return {"title": title, "body": f"Passou do horário d{LABEL[kind][0]} {LABEL[kind][2:]} ({hhmm}) e a batida não foi "
             "registrada. Toque para bater o ponto.", "url": "/", "tag": f"ponto-{day}-{kind}", "kind": KIND_LABEL[kind]}
+
+
+def claim(db: Session, user_id: int, day, kind: str, now: datetime) -> int | None:
+    """Reserva o próximo aviso: devolve o número dele (1, 2, 3) ou None se não é hora ou outro processo já o reservou."""
+    row = db.execute(select(PunchReminder).where(PunchReminder.user_id == user_id, PunchReminder.day == day,
+                                                 PunchReminder.kind == kind)).scalars().first()
+    if row is None:
+        try:
+            with db.begin_nested():
+                db.add(PunchReminder(user_id=user_id, day=day, kind=kind, sent_at=now, sends=1))
+        except IntegrityError:
+            return None  # outro processo avisou primeiro
+        return 1
+    if row.sends >= MAX_SENDS or now < row.sent_at + timedelta(minutes=REPEAT):
+        return None
+    # troca atômica: só vence quem ainda vê a contagem antiga
+    old = row.sends  # o UPDATE em massa também atualiza o objeto em memória: guarde o valor antes
+    res = db.execute(update(PunchReminder).where(PunchReminder.id == row.id, PunchReminder.sends == old)
+                     .values(sends=old + 1, sent_at=now))
+    return old + 1 if res.rowcount == 1 else None
 
 
 def deliver(db: Session, subs: list[PushSubscription], msg: dict, now: datetime) -> int:
@@ -91,12 +118,10 @@ def run_once(db: Session, now: datetime | None = None) -> list[tuple[int, str]]:
             continue
         kind, hhmm = hit
         day = now.replace(tzinfo=UTC).astimezone(ZoneInfo(company.timezone)).date()
-        try:
-            with db.begin_nested():
-                db.add(PunchReminder(user_id=user.id, day=day, kind=kind, sent_at=now))
-        except IntegrityError:
-            continue  # outro processo já avisou
-        deliver(db, subs, message(kind, hhmm, day.isoformat()), now)
+        n = claim(db, user.id, day, kind, now)
+        if n is None:
+            continue  # ainda não é hora do próximo aviso, ou outro processo já avisou
+        deliver(db, subs, message(kind, hhmm, day.isoformat(), n), now)
         out.append((user.id, kind))
     db.execute(delete(PunchReminder).where(PunchReminder.sent_at < now - timedelta(days=7)))
     db.commit()

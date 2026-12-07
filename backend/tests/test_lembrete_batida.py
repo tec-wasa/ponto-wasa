@@ -109,8 +109,13 @@ def test_who_gets_reminded(client, world, db, sent, monkeypatch):
     assert reminders.run_once(db, _at(d, "08:05", company)) == []  # ainda dentro dos 10 minutos
     assert reminders.run_once(db, _at(d, "08:12", company)) == [(ana, "entrada")]
     assert "entrada (08:00)" in sent[-1]["body"] and sent[-1]["url"] == "/"
-    assert reminders.run_once(db, _at(d, "08:20", company)) == []  # uma vez só
+    assert reminders.run_once(db, _at(d, "08:20", company)) == []  # ainda não passaram 10 minutos do primeiro aviso
+    assert reminders.run_once(db, _at(d, "08:22", company)) == [(ana, "entrada")]  # 2º aviso, mesma tag: substitui o anterior
+    assert sent[-1]["title"] == "Lembrete de ponto (2º aviso)" and sent[-1]["tag"] == sent[-2]["tag"]
+    assert reminders.run_once(db, _at(d, "08:32", company)) == [(ana, "entrada")]  # 3º e último
+    assert reminders.run_once(db, _at(d, "08:45", company)) == []  # no máximo 3 avisos
     assert reminders.run_once(db, _at(d, "09:30", company)) == []  # janela passou
+    assert db.query(PunchReminder).one().sends == 3
 
     punches(db, ana, d, [("08:03", "entrada")])
     assert reminders.run_once(db, _at(d, "12:15", company)) == [(ana, "inicio_intervalo")]
