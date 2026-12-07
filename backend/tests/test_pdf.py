@@ -218,7 +218,8 @@ def test_unsigned_test_receipt_is_visibly_marked_as_invalid(client, world, monke
     assert "DOCUMENTO DE TESTE" in text and "Inválido como comprovante" in text
 
 
-def test_night_shift_is_shown_on_the_day_it_started(client, world, db):
+@pytest.mark.parametrize("month_end", [False, True], ids=["meio-do-mes", "virada-do-mes"])
+def test_night_shift_is_shown_on_the_day_it_started(client, world, db, month_end):
     from zoneinfo import ZoneInfo
 
     from app.models import Company, Schedule, User
@@ -229,13 +230,18 @@ def test_night_shift_is_shown_on_the_day_it_started(client, world, db):
     db.get(Schedule, ana.schedule_id).crosses_midnight = True  # jornada do turno da noite
     db.commit()
     client.patch(f"/users/{ana.id}", headers=world["hr"], json={"admitted_at": "2020-01-01"})
-    start = datetime.now(ZoneInfo("America/Sao_Paulo")).date() - timedelta(days=4)
+    # datas fixadas no mês passado: o resultado não pode depender do dia em que o teste roda
+    last_month_end = datetime.now(ZoneInfo("America/Sao_Paulo")).date().replace(day=1) - timedelta(days=1)
+    start = last_month_end if month_end else last_month_end.replace(day=10)
     register_punch(db, ana, kind="entrada", occurred_at=local_utc(start, "22:00"), enforce_sequence=False)
     register_punch(db, ana, kind="saida", occurred_at=local_utc(start + timedelta(days=1), "06:00"), enforce_sequence=False)
     db.commit()
     e = build_espelho(db, db.get(Company, 1), db.get(User, ana.id), start.year, start.month)
     rows = {r["date"]: r for r in e["rows"]}
-    first, second = rows[start.isoformat()], rows[(start + timedelta(days=1)).isoformat()]
+    after = start + timedelta(days=1)
+    # na virada, o dia seguinte está no espelho do outro mês
+    next_rows = {r["date"]: r for r in build_espelho(db, db.get(Company, 1), db.get(User, ana.id), after.year, after.month)["rows"]}
+    first, second = rows[start.isoformat()], next_rows[after.isoformat()]
     assert first["rep"][0].startswith("22:00 Entrada")
     assert first["rep"][1].startswith("06:00 Saída") and first["rep"][1].endswith("(dia seguinte)")
     assert not any("06:00" in m for m in second["rep"])  # a saída não aparece solta no dia seguinte
