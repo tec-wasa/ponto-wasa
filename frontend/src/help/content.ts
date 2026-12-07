@@ -249,7 +249,7 @@ export const TOPICS: Topic[] = [
       },
       {
         h: "Comprovante",
-        text: "Toque em **Comprovante** na lista Hoje (ou, para dias anteriores, em Registros > Comprovantes das últimas batidas) para ver o comprovante do dia: uma imagem com a empresa, o seu nome e CPF e cada batida com horário, NSR e código de segurança. Use **Salvar imagem** ou **Compartilhar** para guardar. O comprovante oficial é o **PDF assinado** com certificado ICP-Brasil (Portaria 671, art. 80): quando a empresa tiver configurado o certificado, os links do PDF de cada batida aparecem logo abaixo da imagem.",
+        text: "Toque em **Comprovante** na lista Hoje (ou, para dias anteriores, em Registros > Comprovantes das últimas batidas) para ver o demonstrativo do dia: uma imagem simples com a empresa, o seu nome e as batidas. Se um horário foi corrigido, aparece o horário certo com um * ao lado, como na folha de ponto. Use **Salvar imagem** ou **Compartilhar** para guardar. O comprovante oficial é o **PDF assinado** com certificado ICP-Brasil (Portaria 671, art. 80): quando a empresa tiver configurado o certificado, os links do PDF de cada batida aparecem logo abaixo da imagem.",
       },
       {
         h: "Lembrete de batida",

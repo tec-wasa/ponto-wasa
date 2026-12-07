@@ -552,8 +552,8 @@ def test_changing_a_persons_schedule_is_blocked_when_a_closed_month_has_their_pu
     assert client.patch(f"/users/{emp_id}", headers=world["hr"], json={"schedule_id": new}).status_code == 200  # reaberto: volta a valer
 
 
-def test_day_treatment_shows_correction_next_to_original(client, world, db):
-    """Batida corrigida: o comprovante original fica igual e o tratamento do dia traz a desconsideração e o horário novo."""
+def test_day_treatment_corrects_the_summary_but_not_the_record(client, world, db):
+    """Batida corrigida: o demonstrativo recebe o que sai e o que entra; o comprovante original fica igual."""
     from zoneinfo import ZoneInfo
 
     from app.models import Adjustment, Company, User
@@ -564,16 +564,16 @@ def test_day_treatment_shows_correction_next_to_original(client, world, db):
     row = db.get(Punch, punch["id"])
     day = row.occurred_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(zone).date()
     url = f"/receipts/day/treatment?day={day}"
-    assert client.get(url, headers=world["emp"]).json() == {"voided": [], "included": []}
+    before = client.get(url, headers=world["emp"]).json()
+    assert before["voided"] == [] and before["included"] == [] and before["employee"] == user.name
 
     new = datetime(day.year, day.month, day.day, 8, 0, tzinfo=zone).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
     common = {"company_id": user.company_id, "user_id": user.id, "status": "approved"}
     db.add(Adjustment(kind="desconsiderar", target_punch_id=row.id, reason="hora errada", **common))
     db.add(Adjustment(kind="incluir", requested_at=new, punch_kind="entrada", reason="hora certa", **common))
     db.commit()
-    assert client.get(url, headers=world["emp"]).json() == {
-        "voided": [{"punch_id": row.id, "reason": "hora errada"}],
-        "included": [{"time": "08:00", "kind": "entrada", "reason": "hora certa"}],
-    }
+    after = client.get(url, headers=world["emp"]).json()
+    assert after["voided"] == [row.id] and after["included"] == [{"time": "08:00", "kind": "entrada"}]
     assert client.get(f"/receipts/day?day={day}", headers=world["emp"]).json()[0]["nsr"] == punch["nsr"]  # o original fica
-    assert client.get(url, headers=world["other"]).json() == {"voided": [], "included": []}  # só as próprias
+    other = client.get(url, headers=world["other"]).json()
+    assert other["voided"] == [] and other["included"] == []  # só as próprias

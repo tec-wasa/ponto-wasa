@@ -9,13 +9,22 @@ export interface Receipt {
   punch_id: number | null; pdf_available: boolean; pdf_signed: boolean;
 }
 
-/** Correções aprovadas no dia (tratamento). A marcação original nunca muda: a correção aparece ao lado dela. */
+/** Correções aprovadas no dia (tratamento) e o cabeçalho, para o demonstrativo sair corrigido. */
 export interface Treatment {
-  voided: { punch_id: number; reason: string }[];
-  included: { time: string; kind: string | null; reason: string }[];
+  employer: string; cnpj: string; employee: string; cpf: string;
+  voided: number[];
+  included: { time: string; kind: string | null }[];
 }
 
-const NO_TREATMENT: Treatment = { voided: [], included: [] };
+export interface DayMark { time: string; kind: string | null; treated: boolean }
+
+/** As batidas do dia como valem hoje, igual à folha de ponto: sem as desconsideradas, com as incluídas (marcadas com *). */
+export function dayMarks(receipts: Receipt[], treatment: Treatment): DayMark[] {
+  const kept = receipts.filter((r) => r.punch_id === null || !treatment.voided.includes(r.punch_id))
+    .map((r) => ({ time: r.occurred_at_local.slice(11, 16), kind: r.kind as string | null, treated: false }));
+  const added = treatment.included.map((m) => ({ ...m, treated: true }));
+  return [...kept, ...added].sort((a, b) => a.time.localeCompare(b.time));
+}
 
 const W = 380; // largura lógica do ticket (px); a imagem sai em 2x
 const PAD = 22;
@@ -41,8 +50,8 @@ export function wrap(measure: (s: string) => number, text: string, width: number
   return out;
 }
 
-/** Desenha o ticket do dia e devolve o canvas, já recortado na altura certa. */
-export function drawTicket(receipts: Receipt[], day: string, generatedAt: string, treatment: Treatment = NO_TREATMENT): HTMLCanvasElement {
+/** Desenha o demonstrativo do dia e devolve o canvas, já recortado na altura certa. */
+export function drawTicket(marks: DayMark[], head: Treatment, day: string, generatedAt: string): HTMLCanvasElement {
   const scale = 2;
   const big = document.createElement("canvas");
   big.width = W * scale;
@@ -54,15 +63,15 @@ export function drawTicket(receipts: Receipt[], day: string, generatedAt: string
   const inner = W - PAD * 2;
   let y = PAD;
 
-  const text = (s: string, opt: { size?: number; bold?: boolean; mono?: boolean; color?: string; align?: CanvasTextAlign; gap?: number } = {}) => {
+  const text = (s: string, opt: { size?: number; bold?: boolean; color?: string; align?: CanvasTextAlign } = {}) => {
     const size = opt.size ?? 13;
-    ctx.font = `${opt.bold ? "700 " : ""}${size}px ${opt.mono ? MONO : SANS}`;
+    ctx.font = `${opt.bold ? "700 " : ""}${size}px ${SANS}`;
     ctx.fillStyle = opt.color ?? INK;
     ctx.textAlign = opt.align ?? "left";
     ctx.textBaseline = "top";
     for (const line of wrap((t) => ctx.measureText(t).width, s, inner)) {
-      ctx.fillText(line, opt.align === "center" ? W / 2 : opt.align === "right" ? W - PAD : PAD, y);
-      y += size + (opt.gap ?? 5);
+      ctx.fillText(line, opt.align === "center" ? W / 2 : PAD, y);
+      y += size + 5;
     }
   };
   const rule = () => {
@@ -76,64 +85,32 @@ export function drawTicket(receipts: Receipt[], day: string, generatedAt: string
     ctx.setLineDash([]);
     y += 12;
   };
-  const first = receipts[0];
 
-  text("COMPROVANTE DE REGISTRO DE PONTO DO TRABALHADOR", { size: 14, bold: true, align: "center" });
+  text("DEMONSTRATIVO DE PONTO DO DIA", { size: 14, bold: true, align: "center" });
   rule();
-  text(first.employer, { bold: true });
-  text(`CNPJ ${first.cnpj}`, { color: SOFT, size: 12 });
-  if (first.caepf_cno) text(`CAEPF/CNO ${first.caepf_cno}`, { color: SOFT, size: 12 });
-  if (first.workplace) text(`Local: ${first.workplace}`, { color: SOFT, size: 12 });
-  text(`REP-P · registro INPI ${first.inpi || "—"}`, { color: SOFT, size: 12 });
-  rule();
-  text(first.employee, { bold: true });
-  text(`CPF ${fmtCpf(first.cpf)}`, { color: SOFT, size: 12 });
+  text(head.employer, { bold: true });
+  text(`CNPJ ${head.cnpj}`, { color: SOFT, size: 12 });
+  y += 6;
+  text(head.employee, { bold: true });
+  text(`CPF ${fmtCpf(head.cpf)}`, { color: SOFT, size: 12 });
   rule();
   text(new Date(`${day}T12:00:00Z`).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }),
     { size: 12, color: SOFT });
   y += 4;
-  for (const r of receipts) {
-    const time = r.occurred_at_local.slice(11);
-    const voided = treatment.voided.find((v) => v.punch_id === r.punch_id);
-    ctx.font = `700 20px ${MONO}`;
-    ctx.fillStyle = voided ? SOFT : INK;
-    ctx.textAlign = "right";
+  for (const m of marks) {
+    ctx.fillStyle = INK;
     ctx.textBaseline = "top";
-    ctx.fillText(time, W - PAD, y);
-    if (voided) ctx.fillRect(W - PAD - ctx.measureText(time).width, y + 10, ctx.measureText(time).width, 2); // riscado
+    ctx.font = `700 20px ${MONO}`;
+    ctx.textAlign = "right";
+    ctx.fillText(m.time + (m.treated ? "*" : " "), W - PAD, y); // o espaço mantém os horários alinhados
     ctx.font = `700 15px ${SANS}`;
     ctx.textAlign = "left";
-    ctx.fillText(KIND_LABEL[r.kind] ?? r.kind, PAD, y + 3);
-    y += 26;
-    if (voided) text(`DESCONSIDERADA no tratamento: ${voided.reason}`, { size: 12, bold: true });
-    text(`NSR ${String(r.nsr).padStart(9, "0")} · ${r.occurred_at_local.slice(0, 10)}`, { size: 11, color: SOFT, mono: true });
-    text(`${r.hash.slice(0, 32)} ${r.hash.slice(32)}`, { size: 10, color: SOFT, mono: true, gap: 3 });
-    y += 10;
-  }
-  if (treatment.included.length) {
-    rule();
-    text("HORÁRIOS CORRIGIDOS (incluídos no tratamento)", { size: 12, bold: true });
-    y += 4;
-    for (const m of treatment.included) {
-      ctx.font = `700 20px ${MONO}`;
-      ctx.fillStyle = INK;
-      ctx.textAlign = "right";
-      ctx.textBaseline = "top";
-      ctx.fillText(m.time, W - PAD, y);
-      ctx.font = `700 15px ${SANS}`;
-      ctx.textAlign = "left";
-      ctx.fillText(KIND_LABEL[m.kind ?? ""] ?? m.kind ?? "Marcação", PAD, y + 3);
-      y += 26;
-      text(`Motivo: ${m.reason}`, { size: 11, color: SOFT });
-      y += 6;
-    }
+    ctx.fillText(KIND_LABEL[m.kind ?? ""] ?? "Marcação", PAD, y + 3);
+    y += 30;
   }
   rule();
-  text(`Gerado em ${generatedAt}`, { size: 11, color: SOFT });
-  text(first.pdf_signed
-    ? "Comprovante oficial: o PDF assinado com certificado ICP-Brasil, disponível no aplicativo."
-    : "Imagem para consulta. O comprovante oficial em PDF assinado (Portaria 671, art. 80) fica disponível no aplicativo quando a empresa configurar o certificado.",
-  { size: 11, color: SOFT });
+  if (marks.some((m) => m.treated)) text("* horário corrigido", { size: 11, color: SOFT });
+  text(`Gerado em ${generatedAt}. Apenas para consulta.`, { size: 11, color: SOFT });
   y += PAD - 5;
 
   const out = document.createElement("canvas");
@@ -143,14 +120,14 @@ export function drawTicket(receipts: Receipt[], day: string, generatedAt: string
   return out;
 }
 
-/** O ticket do dia num modal: imagem para salvar ou compartilhar e, quando houver, o PDF de cada batida. */
+/** O demonstrativo do dia num modal: imagem para salvar ou compartilhar e, quando houver, o PDF original de cada batida. */
 export function ReceiptTicket({ day, onClose }: { day: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [receipts, setReceipts] = useState<Receipt[] | null>(null);
-  const [treatment, setTreatment] = useState<Treatment>(NO_TREATMENT);
+  const [treatment, setTreatment] = useState<Treatment | null>(null);
   const [image, setImage] = useState<{ url: string; blob: Blob } | null>(null);
   const [error, setError] = useState("");
-  const name = `comprovante-${day}.png`;
+  const name = `ponto-${day}.png`;
 
   useEffect(() => { ref.current?.showModal(); }, []);
   useEffect(() => {
@@ -160,9 +137,11 @@ export function ReceiptTicket({ day, onClose }: { day: string; onClose: () => vo
       .catch((e) => setError(e instanceof Error ? e.message : "Erro"));
   }, [day]);
   useEffect(() => {
-    if (!receipts?.length) return;
+    if (!receipts || !treatment) return;
+    const marks = dayMarks(receipts, treatment);
+    if (!marks.length) return;
     const stamp = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-    drawTicket(receipts, day, stamp, treatment).toBlob((blob) => { if (blob) setImage({ url: URL.createObjectURL(blob), blob }); }, "image/png");
+    drawTicket(marks, treatment, day, stamp).toBlob((blob) => { if (blob) setImage({ url: URL.createObjectURL(blob), blob }); }, "image/png");
   }, [receipts, day, treatment]);
   useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
 
@@ -192,12 +171,9 @@ export function ReceiptTicket({ day, onClose }: { day: string; onClose: () => vo
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">✕</button>
       </header>
       {error && <p className="alert error small" role="alert">{error}</p>}
-      {receipts && receipts.length === 0 && <p className="muted">Nenhuma batida registrada neste dia.</p>}
-      {receipts && receipts.length === 0 && treatment.included.length > 0 && (
-        <p className="small">Incluídas no tratamento: {treatment.included.map((m) => `${KIND_LABEL[m.kind ?? ""] ?? m.kind} ${m.time}`).join(" · ")}</p>
-      )}
+      {receipts && treatment && dayMarks(receipts, treatment).length === 0 && <p className="muted">Nenhuma batida neste dia.</p>}
       {!receipts && !error && <p className="muted">Carregando…</p>}
-      {image && <img className="ticket-img" src={image.url} alt={`Comprovante das batidas de ${fmtDay(day)}`} />}
+      {image && <img className="ticket-img" src={image.url} alt={`Batidas de ${fmtDay(day)}`} />}
       {image && (
         <div className="row" style={{ marginTop: 10 }}>
           <a className="button primary" href={image.url} download={name}>Salvar imagem</a>
@@ -206,7 +182,7 @@ export function ReceiptTicket({ day, onClose }: { day: string; onClose: () => vo
       )}
       {withPdf.length > 0 ? (
         <p className="small" style={{ marginBottom: 0 }}>
-          PDF{withPdf[0].pdf_signed ? " assinado" : " (teste)"}:{" "}
+          Comprovante original em PDF{withPdf[0].pdf_signed ? " assinado" : " (teste)"}:{" "}
           {withPdf.map((r, i) => (
             <span key={r.nsr}>{i > 0 && " · "}<button type="button" className="link" style={{ minHeight: 32, padding: 0 }} onClick={() => pdf(r)}>
               {KIND_LABEL[r.kind] ?? r.kind} {r.occurred_at_local.slice(11, 16)}

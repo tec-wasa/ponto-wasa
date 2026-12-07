@@ -12,7 +12,7 @@ from .. import permissions as perm
 from ..config import settings
 from ..db import get_db
 from ..deps import can_view_user, client_ip, get_current_user, require, require_punch
-from ..models import Adjustment, Company, Kiosk, Punch, User
+from ..models import Company, Kiosk, Punch, User
 from ..schemas import PunchIn, PunchOut, ReceiptOut
 from ..services import audit, clock, folha, overtime, pdfsign, signing
 from ..services import pdf as pdf_service
@@ -186,20 +186,19 @@ def day_receipts(day: date, user: User = Depends(get_current_user), db: Session 
 
 @router.get("/receipts/day/treatment")
 def day_treatment(day: date, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Correções aprovadas num dia do próprio trabalhador: marcações desconsideradas e incluídas, com o motivo.
+    """Correções aprovadas num dia do próprio trabalhador, para o demonstrativo do dia já sair corrigido.
 
-    O comprovante (Art. 79) continua sendo o da marcação original; o ticket do dia mostra a correção ao lado."""
-    zone = ZoneInfo(db.get(Company, user.company_id).timezone)
+    Só o necessário para desenhar: quais marcações saem, quais entram e o cabeçalho (o dia pode não ter marcação original).
+    O registro não muda; o comprovante de cada marcação (Art. 79) continua em /punches/{id}/receipt."""
+    company = db.get(Company, user.company_id)
+    zone = ZoneInfo(company.timezone)
     lo = datetime(day.year, day.month, day.day, tzinfo=zone).astimezone(UTC).replace(tzinfo=None)
     punches, inclusions, voided = user_marks(db, user, lo, lo + timedelta(days=1))
-    ids = [p.id for p in punches if p.id in voided]
-    reasons = {a.target_punch_id: a.reason for a in db.execute(select(Adjustment).where(
-        Adjustment.user_id == user.id, Adjustment.status == "approved", Adjustment.kind == "desconsiderar",
-        Adjustment.target_punch_id.in_(ids))).scalars()}
     return {
-        "voided": [{"punch_id": i, "reason": reasons.get(i, "")} for i in ids],
-        "included": [{"time": a.requested_at.replace(tzinfo=UTC).astimezone(zone).strftime("%H:%M"), "kind": a.punch_kind,
-                      "reason": a.reason} for a in sorted(inclusions, key=lambda a: a.requested_at)],
+        "employer": company.name, "cnpj": company.cnpj, "employee": user.name, "cpf": user.cpf,
+        "voided": [p.id for p in punches if p.id in voided],
+        "included": [{"time": a.requested_at.replace(tzinfo=UTC).astimezone(zone).strftime("%H:%M"), "kind": a.punch_kind}
+                     for a in inclusions],
     }
 
 
