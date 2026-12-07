@@ -10,6 +10,7 @@ import { QUEUE_EVENT, notifyQueue, runSync } from "../sync";
 import type { Punch as PunchT } from "../types";
 import { ReceiptTicket } from "../ReceiptTicket";
 import { ReminderCard } from "../Reminder";
+import { type DayTreatment, type ShownMark, treatedMarks } from "../treatedRows";
 import { fmtDateTime, fmtTime, localDate, parseUtc } from "../util";
 import { SignaturePrompt } from "./Signatures";
 
@@ -44,7 +45,8 @@ interface Row {
   key: string;
   label: string;
   time?: string;
-  punch?: PunchT;
+  day?: string; // dia do comprovante
+  treated?: boolean; // incluída no tratamento: leva *
   pending?: boolean;
   future?: boolean;
 }
@@ -56,6 +58,7 @@ export default function Punch({ online }: { online: boolean }) {
   const [skew, setSkew] = useState(() => loadSkew(localStorage)?.ms ?? 0);
   const [now, setNow] = useState(() => new Date());
   const [punches, setPunches] = useState<PunchT[]>([]);
+  const [treatments, setTreatments] = useState<Record<string, DayTreatment>>({}); // correções aprovadas, por dia
   const [ticket, setTicket] = useState<string | null>(null); // dia do comprovante aberto
   const [queue, setQueue] = useState<QueuedPunch[]>(() => (user ? loadQueue(localStorage, user.id) : []));
   const [hasBreak, setHasBreak] = useState(() => {
@@ -85,11 +88,16 @@ export default function Punch({ online }: { online: boolean }) {
 
   const load = useCallback(async () => {
     try {
-      setPunches(await api<PunchT[]>("/punches?limit=20"));
+      const list = await api<PunchT[]>("/punches?limit=20");
+      // hoje (que pode ter só horários incluídos) e os dias das batidas recentes (turno que começou ontem)
+      const days = new Set([localDate(new Date().toISOString(), tz), ...list.slice(0, 4).map((p) => localDate(p.occurred_at, tz))]);
+      const found = await Promise.all([...days].map(async (d) => [d, await api<DayTreatment>(`/receipts/day/treatment?day=${d}`)] as const));
+      setTreatments(Object.fromEntries(found));
+      setPunches(list);
     } catch {
       /* mantém o que já está na tela */
     }
-  }, []);
+  }, [tz]);
 
   const refreshQueue = useCallback(() => {
     if (user) setQueue(loadQueue(localStorage, user.id));
@@ -159,17 +167,26 @@ export default function Punch({ online }: { online: boolean }) {
 
   // Linha do tempo = o TURNO em andamento (não o dia do calendário): um turno que começou ontem à noite continua inteiro aqui.
   const cycle = currentCycle(marks.map((mk, i) => ({ ...mk, src: i < pending.length ? pending[pending.length - 1 - i] : punches[i - pending.length] })), clockNow, rules);
-  const rows: Row[] = cycle.map((c): Row =>
-    "id" in c.src
-      ? { key: `p${c.src.id}`, label: SLOT_LABEL[c.kind as Kind] ?? c.kind, time: fmtTime(c.occurred_at, tz), punch: c.src }
-      : { key: c.src.key, label: SLOT_LABEL[c.kind as Kind] ?? c.kind, time: fmtTime(c.occurred_at, tz), pending: true });
-  const future = remainingKinds(cycle.length ? cycle[cycle.length - 1] : undefined, hasBreak, clockNow, rules).map((k, i): Row => ({
-    key: `f${i}`, label: SLOT_LABEL[k], future: true,
+  const shift = cycle.map((c): ShownMark & { key: string; pending?: boolean } => ({
+    key: "id" in c.src ? `p${c.src.id}` : c.src.key, punchId: "id" in c.src ? c.src.id : undefined, pending: !("id" in c.src),
+    day: localDate(c.occurred_at, tz), time: fmtTime(c.occurred_at, tz), kind: c.kind,
   }));
+  // Só as correções de hoje e dos dias que o turno mostrado alcança.
+  const shownDays = new Set([localDate(new Date(clockNow).toISOString(), tz), ...shift.map((m) => m.day)]);
+  const shown = treatedMarks(shift, Object.fromEntries(Object.entries(treatments).filter(([d]) => shownDays.has(d))));
+  const rows: Row[] = shown.map((m, i): Row => ({
+    key: "key" in m ? m.key : `t${i}`, label: SLOT_LABEL[m.kind as Kind] ?? "Marcação", time: m.time, treated: m.treated,
+    pending: "pending" in m && m.pending, day: "pending" in m && m.pending ? undefined : m.day,
+  }));
+  const future = remainingKinds(cycle.length ? cycle[cycle.length - 1] : undefined, hasBreak, clockNow, rules)
+    .filter((k) => !shown.some((m) => m.kind === k))
+    .map((k, i): Row => ({ key: `f${i}`, label: SLOT_LABEL[k], future: true }));
 
+  // "Trabalhando desde": o horário corrigido da última batida, quando houver
+  const since = last ? [...shown].reverse().find((m) => m.kind === last.kind)?.time ?? fmtTime(last.occurred_at, tz) : "";
   const statusText =
-    sit === "working" ? `Trabalhando desde ${fmtTime(last!.occurred_at, tz)}`
-      : sit === "break" ? `Em intervalo desde ${fmtTime(last!.occurred_at, tz)}`
+    sit === "working" ? `Trabalhando desde ${since}`
+      : sit === "break" ? `Em intervalo desde ${since}`
         : "Fora do expediente";
   const photoActive = !!company?.photo_enabled && !!user?.photo_consent_at && !!navigator.mediaDevices?.getUserMedia;
   const canSkipBreak = !closed && !appBlocked && hasBreak && next === "inicio_intervalo";
@@ -378,15 +395,16 @@ export default function Punch({ online }: { online: boolean }) {
             <li key={r.key} className={r.future ? "future" : r.pending ? "pending" : ""}>
               <span><span className="ord" aria-label={`Batida ${i + 1}`}>{i + 1}</span>{r.label}</span>
               <span className="side">
-                <span className="when">{r.time ?? "—"}</span>
-                {r.punch && (
-                  <button className="link" onClick={() => setTicket(localDate(r.punch!.occurred_at, tz))}
-                    aria-label={`Ver o comprovante de ${r.label} (NSR ${r.punch.nsr})`}>Comprovante</button>
+                <span className="when">{r.time ?? "—"}{r.treated && <span aria-label="horário corrigido">*</span>}</span>
+                {r.day && (
+                  <button className="link" onClick={() => setTicket(r.day!)}
+                    aria-label={`Ver o comprovante de ${r.label}`}>Comprovante</button>
                 )}
               </span>
             </li>
           ))}
         </ul>
+        {rows.some((r) => r.treated) && <p className="muted small" style={{ margin: "8px 0 0" }}>* horário corrigido</p>}
       </section>
       {ticket && <ReceiptTicket day={ticket} onClose={() => setTicket(null)} />}
 
