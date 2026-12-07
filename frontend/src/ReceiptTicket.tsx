@@ -9,6 +9,14 @@ export interface Receipt {
   punch_id: number | null; pdf_available: boolean; pdf_signed: boolean;
 }
 
+/** Correções aprovadas no dia (tratamento). A marcação original nunca muda: a correção aparece ao lado dela. */
+export interface Treatment {
+  voided: { punch_id: number; reason: string }[];
+  included: { time: string; kind: string | null; reason: string }[];
+}
+
+const NO_TREATMENT: Treatment = { voided: [], included: [] };
+
 const W = 380; // largura lógica do ticket (px); a imagem sai em 2x
 const PAD = 22;
 const SANS = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -34,7 +42,7 @@ export function wrap(measure: (s: string) => number, text: string, width: number
 }
 
 /** Desenha o ticket do dia e devolve o canvas, já recortado na altura certa. */
-export function drawTicket(receipts: Receipt[], day: string, generatedAt: string): HTMLCanvasElement {
+export function drawTicket(receipts: Receipt[], day: string, generatedAt: string, treatment: Treatment = NO_TREATMENT): HTMLCanvasElement {
   const scale = 2;
   const big = document.createElement("canvas");
   big.width = W * scale;
@@ -86,18 +94,39 @@ export function drawTicket(receipts: Receipt[], day: string, generatedAt: string
   y += 4;
   for (const r of receipts) {
     const time = r.occurred_at_local.slice(11);
+    const voided = treatment.voided.find((v) => v.punch_id === r.punch_id);
     ctx.font = `700 20px ${MONO}`;
-    ctx.fillStyle = INK;
+    ctx.fillStyle = voided ? SOFT : INK;
     ctx.textAlign = "right";
     ctx.textBaseline = "top";
     ctx.fillText(time, W - PAD, y);
+    if (voided) ctx.fillRect(W - PAD - ctx.measureText(time).width, y + 10, ctx.measureText(time).width, 2); // riscado
     ctx.font = `700 15px ${SANS}`;
     ctx.textAlign = "left";
     ctx.fillText(KIND_LABEL[r.kind] ?? r.kind, PAD, y + 3);
     y += 26;
+    if (voided) text(`DESCONSIDERADA no tratamento: ${voided.reason}`, { size: 12, bold: true });
     text(`NSR ${String(r.nsr).padStart(9, "0")} · ${r.occurred_at_local.slice(0, 10)}`, { size: 11, color: SOFT, mono: true });
     text(`${r.hash.slice(0, 32)} ${r.hash.slice(32)}`, { size: 10, color: SOFT, mono: true, gap: 3 });
     y += 10;
+  }
+  if (treatment.included.length) {
+    rule();
+    text("HORÁRIOS CORRIGIDOS (incluídos no tratamento)", { size: 12, bold: true });
+    y += 4;
+    for (const m of treatment.included) {
+      ctx.font = `700 20px ${MONO}`;
+      ctx.fillStyle = INK;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillText(m.time, W - PAD, y);
+      ctx.font = `700 15px ${SANS}`;
+      ctx.textAlign = "left";
+      ctx.fillText(KIND_LABEL[m.kind ?? ""] ?? m.kind ?? "Marcação", PAD, y + 3);
+      y += 26;
+      text(`Motivo: ${m.reason}`, { size: 11, color: SOFT });
+      y += 6;
+    }
   }
   rule();
   text(`Gerado em ${generatedAt}`, { size: 11, color: SOFT });
@@ -118,19 +147,23 @@ export function drawTicket(receipts: Receipt[], day: string, generatedAt: string
 export function ReceiptTicket({ day, onClose }: { day: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [receipts, setReceipts] = useState<Receipt[] | null>(null);
+  const [treatment, setTreatment] = useState<Treatment>(NO_TREATMENT);
   const [image, setImage] = useState<{ url: string; blob: Blob } | null>(null);
   const [error, setError] = useState("");
   const name = `comprovante-${day}.png`;
 
   useEffect(() => { ref.current?.showModal(); }, []);
   useEffect(() => {
-    api<Receipt[]>(`/receipts/day?day=${day}`).then(setReceipts).catch((e) => setError(e instanceof Error ? e.message : "Erro"));
+    // as duas juntas: a imagem nunca sai com o horário original sem a correção
+    Promise.all([api<Receipt[]>(`/receipts/day?day=${day}`), api<Treatment>(`/receipts/day/treatment?day=${day}`)])
+      .then(([r, t]) => { setTreatment(t); setReceipts(r); })
+      .catch((e) => setError(e instanceof Error ? e.message : "Erro"));
   }, [day]);
   useEffect(() => {
     if (!receipts?.length) return;
     const stamp = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-    drawTicket(receipts, day, stamp).toBlob((blob) => { if (blob) setImage({ url: URL.createObjectURL(blob), blob }); }, "image/png");
-  }, [receipts, day]);
+    drawTicket(receipts, day, stamp, treatment).toBlob((blob) => { if (blob) setImage({ url: URL.createObjectURL(blob), blob }); }, "image/png");
+  }, [receipts, day, treatment]);
   useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
 
   const file = image ? new File([image.blob], name, { type: "image/png" }) : null;
@@ -160,6 +193,9 @@ export function ReceiptTicket({ day, onClose }: { day: string; onClose: () => vo
       </header>
       {error && <p className="alert error small" role="alert">{error}</p>}
       {receipts && receipts.length === 0 && <p className="muted">Nenhuma batida registrada neste dia.</p>}
+      {receipts && receipts.length === 0 && treatment.included.length > 0 && (
+        <p className="small">Incluídas no tratamento: {treatment.included.map((m) => `${KIND_LABEL[m.kind ?? ""] ?? m.kind} ${m.time}`).join(" · ")}</p>
+      )}
       {!receipts && !error && <p className="muted">Carregando…</p>}
       {image && <img className="ticket-img" src={image.url} alt={`Comprovante das batidas de ${fmtDay(day)}`} />}
       {image && (
