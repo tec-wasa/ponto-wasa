@@ -573,7 +573,39 @@ def test_day_treatment_corrects_the_summary_but_not_the_record(client, world, db
     db.add(Adjustment(kind="incluir", requested_at=new, punch_kind="entrada", reason="hora certa", **common))
     db.commit()
     after = client.get(url, headers=world["emp"]).json()
-    assert after["voided"] == [row.id] and after["included"] == [{"time": "08:00", "kind": "entrada"}]
+    assert after["voided"] == [row.id]
+    assert [(i["time"], i["kind"], i["occurred_at"]) for i in after["included"]] == [("08:00", "entrada", new.isoformat() + "Z")]
     assert client.get(f"/receipts/day?day={day}", headers=world["emp"]).json()[0]["nsr"] == punch["nsr"]  # o original fica
     other = client.get(url, headers=world["other"]).json()
     assert other["voided"] == [] and other["included"] == []  # só as próprias
+
+
+def test_next_punch_follows_approved_adjustments(client, world, db):
+    """Entrada esquecida e incluída pelo RH: a próxima batida é o intervalo, não outra entrada. Saída desconsiderada reabre."""
+    from app.models import Adjustment, Company, User
+    from app.services.punching import day_closed, expected_next_class, next_kind, register_punch
+
+    emp = db.get(User, world["ids"]["emp"])
+    company = db.get(Company, emp.company_id)
+    common = {"company_id": company.id, "user_id": emp.id, "reason": "esqueceu"}
+
+    def at(h):  # UTC; em São Paulo são 3 horas a menos
+        return datetime(2026, 3, 10, h, 0)
+
+    assert next_kind(db, emp, at(15)) == "entrada"
+
+    pending = Adjustment(kind="incluir", requested_at=at(11), punch_kind="entrada", status="pending", **common)
+    db.add(pending)
+    db.commit()
+    assert next_kind(db, emp, at(15)) == "entrada"  # pedido pendente não conta
+    pending.status = "approved"
+    db.commit()
+    assert next_kind(db, emp, at(15)) == "inicio_intervalo" and expected_next_class(db, emp, at(15)) == "out"
+    assert next_kind(db, emp, at(10)) == "entrada"  # antes do horário incluído ainda não havia nada
+
+    out = register_punch(db, emp, kind="saida", occurred_at=at(16))
+    db.commit()
+    assert day_closed(db, emp, company, at(17)) is True
+    db.add(Adjustment(kind="desconsiderar", target_punch_id=out.id, status="approved", **common))
+    db.commit()
+    assert day_closed(db, emp, company, at(17)) is False and next_kind(db, emp, at(17)) == "inicio_intervalo"

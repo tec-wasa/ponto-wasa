@@ -1,17 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { type ShownMark, treatedMarks } from "./treatedRows";
+import { nextKind } from "./sequence";
+import { effectiveMarks } from "./treatedRows";
 
-describe("lista Hoje com o tratamento", () => {
-  const day = "2026-12-07";
-  const marks: ShownMark[] = [{ day, time: "09:41", kind: "entrada", punchId: 1 }, { day, time: "12:01", kind: "inicio_intervalo", punchId: 2 }];
+describe("marcações com o tratamento", () => {
+  const now = Date.parse("2026-12-07T18:00:00Z");
+  const rules = { tz: "America/Sao_Paulo", crosses: false };
 
-  it("troca a batida desconsiderada pela corrigida, em ordem e marcada", () => {
-    const shown = treatedMarks(marks, { [day]: { voided: [1], included: [{ time: "08:00", kind: "entrada" }] } });
-    expect(shown.map((m) => [m.time, m.kind, !!m.treated])).toEqual([["08:00", "entrada", true], ["12:01", "inicio_intervalo", false]]);
+  it("troca a desconsiderada pela incluída, da mais nova para a mais antiga", () => {
+    const punches = [{ id: 2, kind: "inicio_intervalo", occurred_at: "2026-12-07T15:00:00" }, { id: 1, kind: "entrada", occurred_at: "2026-12-07T12:41:00" }];
+    const marks = effectiveMarks(punches, { d: { voided: [1], included: [{ kind: "entrada", occurred_at: "2026-12-07T11:00:00Z" }] } }, now);
+    expect(marks.map((m) => [m.kind, !!m.treated])).toEqual([["inicio_intervalo", false], ["entrada", true]]);
   });
 
-  it("sem tratamento, nada muda; batida na fila (sem id) fica", () => {
-    const queued = [...marks, { day, time: "13:00", kind: "fim_intervalo" }];
-    expect(treatedMarks(queued, {})).toEqual(queued);
+  it("entrada esquecida e incluída: a próxima é o intervalo", () => {
+    const marks = effectiveMarks([], { d: { voided: [], included: [{ kind: "entrada", occurred_at: "2026-12-07T11:00:00Z" }] } }, now);
+    expect(nextKind(marks[0], true, now, rules)).toBe("inicio_intervalo");
+  });
+
+  it("horário incluído que ainda não chegou não conta", () => {
+    expect(effectiveMarks([], { d: { voided: [], included: [{ kind: "saida", occurred_at: "2026-12-07T20:00:00Z" }] } }, now)).toEqual([]);
   });
 });

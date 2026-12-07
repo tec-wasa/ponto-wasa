@@ -1,23 +1,26 @@
-/** A lista "Hoje" como vale depois do tratamento, igual à folha de ponto: sai a batida desconsiderada, entra a incluída (*).
- * Só muda o que se mostra: a ordem das próximas batidas continua vindo das marcações registradas. */
-
-export interface ShownMark {
-  day: string; // AAAA-MM-DD local
-  time: string; // HH:MM
-  kind: string;
-  punchId?: number;
-  treated?: boolean;
-}
+/** As marcações como valem depois do tratamento (espelha `punching.recent_marks` do servidor): sai a desconsiderada, entra
+ * a incluída. É o que a tela de ponto mostra e o que decide a próxima batida; o registro original não muda. */
+import { parseUtc } from "./util";
 
 export interface DayTreatment {
   voided: number[];
-  included: { time: string; kind: string | null }[];
+  included: { kind: string | null; occurred_at: string }[];
 }
 
-export function treatedMarks<T extends ShownMark>(marks: T[], byDay: Record<string, DayTreatment>): (T | ShownMark)[] {
+export interface EffectiveMark {
+  kind: string;
+  occurred_at: string;
+  id?: number; // marcação registrada; sem id = incluída no tratamento
+  treated?: boolean;
+}
+
+/** Da mais nova para a mais antiga, sem o que for posterior a `now`. */
+export function effectiveMarks(punches: { id: number; kind: string; occurred_at: string }[],
+  byDay: Record<string, DayTreatment>, now: number): EffectiveMark[] {
   const voided = new Set(Object.values(byDay).flatMap((t) => t.voided));
-  const kept = marks.filter((m) => m.punchId === undefined || !voided.has(m.punchId));
-  const added: ShownMark[] = Object.entries(byDay).flatMap(([day, t]) =>
-    t.included.map((i) => ({ day, time: i.time, kind: i.kind ?? "", treated: true })));
-  return [...kept, ...added].sort((a, b) => `${a.day} ${a.time}`.localeCompare(`${b.day} ${b.time}`));
+  const added: EffectiveMark[] = Object.values(byDay).flatMap((t) => t.included)
+    .filter((i) => i.kind && parseUtc(i.occurred_at).getTime() <= now)
+    .map((i) => ({ kind: i.kind!, occurred_at: i.occurred_at, treated: true }));
+  const kept: EffectiveMark[] = punches.filter((p) => !voided.has(p.id));
+  return [...kept, ...added].sort((a, b) => parseUtc(b.occurred_at).getTime() - parseUtc(a.occurred_at).getTime());
 }

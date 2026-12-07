@@ -1,11 +1,12 @@
 """Registro de marcações (tipo 7 do AFD): NSR sequencial, hash SHA-256 encadeado e regras de sequência."""
 from datetime import datetime, timedelta
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Closing, Company, Punch, Schedule, User, utcnow
+from ..models import Adjustment, Closing, Company, Punch, Schedule, User, utcnow
 from . import arp
 from .arp import verify_chain  # noqa: F401  (reexportado: usado pelos roteadores e testes)
 
@@ -41,7 +42,31 @@ def _local_day(company: Company, dt: datetime):
     return dt.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(company.timezone)).date()
 
 
-def _open_shift(db: Session, user: User, company: Company, last: Punch | None, now: datetime) -> bool:
+class Mark(NamedTuple):
+    kind: str
+    occurred_at: datetime
+
+
+def recent_marks(db: Session, user: User, at: datetime, limit: int = 6) -> list[Mark]:
+    """As últimas marcações como valem depois do tratamento, da mais nova para a mais antiga, até `at`: sem as
+    desconsideradas e com as inclusões aprovadas. É o que decide a ordem das batidas; o registro original não muda."""
+    approved = (Adjustment.user_id == user.id, Adjustment.status == "approved")
+    voided = select(Adjustment.target_punch_id).where(*approved, Adjustment.kind == "desconsiderar",
+                                                      Adjustment.target_punch_id.is_not(None))
+    punches = db.execute(select(Punch).where(Punch.user_id == user.id, Punch.occurred_at <= at, Punch.id.not_in(voided))
+                         .order_by(Punch.occurred_at.desc(), Punch.nsr.desc()).limit(limit)).scalars()
+    included = db.execute(select(Adjustment).where(*approved, Adjustment.kind == "incluir", Adjustment.punch_kind.is_not(None),
+                                                   Adjustment.requested_at <= at)
+                          .order_by(Adjustment.requested_at.desc()).limit(limit)).scalars()
+    marks = [Mark(p.kind, p.occurred_at) for p in punches] + [Mark(a.punch_kind, a.requested_at) for a in included]
+    return sorted(marks, key=lambda m: m.occurred_at, reverse=True)[:limit]  # estável: no empate vale a ordem do NSR
+
+
+def _last_mark(db: Session, user: User, at: datetime) -> Mark | None:
+    return next(iter(recent_marks(db, user, at, 1)), None)
+
+
+def _open_shift(db: Session, user: User, company: Company, last: Mark | None, now: datetime) -> bool:
     """Há um turno em aberto? Uma marcação de entrada vale por até 16 h e, salvo jornada que vira a meia-noite, só no
     mesmo dia local: depois da meia-noite a entrada esquecida fica como "saída ausente" e o dia novo recomeça."""
     if last is None or last.kind == "saida" or now - last.occurred_at > timedelta(hours=16):
@@ -51,9 +76,7 @@ def _open_shift(db: Session, user: User, company: Company, last: Punch | None, n
 
 def expected_next_class(db: Session, user: User, now: datetime) -> str:
     """'in' se a próxima marcação deve ser entrada; 'out' se deve ser saída."""
-    last = db.execute(
-        select(Punch).where(Punch.user_id == user.id, Punch.occurred_at <= now).order_by(Punch.occurred_at.desc(), Punch.nsr.desc()).limit(1)
-    ).scalar_one_or_none()
+    last = _last_mark(db, user, now)
     if last and last.kind in IN_KINDS and _open_shift(db, user, db.get(Company, user.company_id), last, now):
         return "out"
     return "in"
@@ -82,10 +105,7 @@ def next_kind(db: Session, user: User, now: datetime) -> str:
     Sem intervalo na jornada: entrada -> saída. Uma marcação aberta há mais de 16 h é tratada como esquecida e
     recomeça em entrada. Quem sai sem ter feito o intervalo marca a saída explicitamente (kind="saida").
     """
-    last = db.execute(
-        select(Punch).where(Punch.user_id == user.id, Punch.occurred_at <= now)
-        .order_by(Punch.occurred_at.desc(), Punch.nsr.desc()).limit(1)
-    ).scalar_one_or_none()
+    last = _last_mark(db, user, now)
     if not _open_shift(db, user, db.get(Company, user.company_id), last, now):
         return "entrada"
     if last.kind == "inicio_intervalo":
@@ -99,10 +119,7 @@ def day_closed(db: Session, user: User, company: Company, at: datetime) -> bool:
     """A jornada do dia já terminou? Sim quando a última marcação é uma saída. A saída é definitiva: não há quinta batida.
     Padrão (encerra à meia-noite): vale se a saída é do mesmo dia local. Jornada que vira a meia-noite: vale se o turno
     (a entrada que o abriu) começou no mesmo dia local, então quem saiu às 07h pode abrir outro turno à noite."""
-    recent = db.execute(
-        select(Punch).where(Punch.user_id == user.id, Punch.occurred_at <= at)
-        .order_by(Punch.occurred_at.desc(), Punch.nsr.desc()).limit(6)
-    ).scalars().all()
+    recent = recent_marks(db, user, at)
     if not recent or recent[0].kind != "saida":
         return False
     if not _crosses(db, user):

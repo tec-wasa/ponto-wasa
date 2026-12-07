@@ -197,7 +197,8 @@ def day_treatment(day: date, user: User = Depends(get_current_user), db: Session
     return {
         "employer": company.name, "cnpj": company.cnpj, "employee": user.name, "cpf": user.cpf,
         "voided": [p.id for p in punches if p.id in voided],
-        "included": [{"time": a.requested_at.replace(tzinfo=UTC).astimezone(zone).strftime("%H:%M"), "kind": a.punch_kind}
+        "included": [{"time": a.requested_at.replace(tzinfo=UTC).astimezone(zone).strftime("%H:%M"), "kind": a.punch_kind,
+                      "occurred_at": a.requested_at.isoformat() + "Z"}
                      for a in inclusions],
     }
 

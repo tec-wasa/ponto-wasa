@@ -10,7 +10,7 @@ import { QUEUE_EVENT, notifyQueue, runSync } from "../sync";
 import type { Punch as PunchT } from "../types";
 import { ReceiptTicket } from "../ReceiptTicket";
 import { ReminderCard } from "../Reminder";
-import { type DayTreatment, type ShownMark, treatedMarks } from "../treatedRows";
+import { type DayTreatment, effectiveMarks } from "../treatedRows";
 import { fmtDateTime, fmtTime, localDate, parseUtc } from "../util";
 import { SignaturePrompt } from "./Signatures";
 
@@ -89,11 +89,12 @@ export default function Punch({ online }: { online: boolean }) {
   const load = useCallback(async () => {
     try {
       const list = await api<PunchT[]>("/punches?limit=20");
-      // hoje (que pode ter só horários incluídos) e os dias das batidas recentes (turno que começou ontem)
-      const days = new Set([localDate(new Date().toISOString(), tz), ...list.slice(0, 4).map((p) => localDate(p.occurred_at, tz))]);
+      setPunches(list);
+      // hoje e ontem (que podem ter só horários incluídos) e os dias das batidas recentes
+      const days = new Set([0, 24].map((h) => localDate(new Date(Date.now() - h * 3600_000).toISOString(), tz))
+        .concat(list.slice(0, 4).map((p) => localDate(p.occurred_at, tz))));
       const found = await Promise.all([...days].map(async (d) => [d, await api<DayTreatment>(`/receipts/day/treatment?day=${d}`)] as const));
       setTreatments(Object.fromEntries(found));
-      setPunches(list);
     } catch {
       /* mantém o que já está na tela */
     }
@@ -157,36 +158,30 @@ export default function Punch({ online }: { online: boolean }) {
   const rejected = queue.filter((q) => q.status === "rejected");
   // O que ainda está na fila conta: a próxima marcação segue a última, mesmo a que ainda não foi enviada.
   const lastPending = pending[pending.length - 1];
-  const last = lastPending ? { kind: lastPending.kind, occurred_at: lastPending.occurred_at } : punches[0];
   const clockNow = Date.now();
+  const valid = effectiveMarks(punches, treatments, clockNow + skew); // com o tratamento aprovado
+  const last = lastPending ? { kind: lastPending.kind, occurred_at: lastPending.occurred_at } : valid[0];
   const rules = { tz, crosses };
   const next: Kind = nextKind(last, hasBreak, clockNow, rules);
-  const marks = [...pending].reverse().map((q) => ({ kind: q.kind, occurred_at: q.occurred_at })).concat(punches);
+  const marks = [...pending].reverse().map((q) => ({ kind: q.kind, occurred_at: q.occurred_at })).concat(valid);
   const closed = isDayClosed(marks, clockNow, rules); // a 4ª batida (saída) é definitiva: não existe quinta
   const sit = situation(last, clockNow, rules);
 
   // Linha do tempo = o TURNO em andamento (não o dia do calendário): um turno que começou ontem à noite continua inteiro aqui.
-  const cycle = currentCycle(marks.map((mk, i) => ({ ...mk, src: i < pending.length ? pending[pending.length - 1 - i] : punches[i - pending.length] })), clockNow, rules);
-  const shift = cycle.map((c): ShownMark & { key: string; pending?: boolean } => ({
-    key: "id" in c.src ? `p${c.src.id}` : c.src.key, punchId: "id" in c.src ? c.src.id : undefined, pending: !("id" in c.src),
-    day: localDate(c.occurred_at, tz), time: fmtTime(c.occurred_at, tz), kind: c.kind,
+  const cycle = currentCycle(marks.map((mk, i) => ({ ...mk, src: i < pending.length ? pending[pending.length - 1 - i] : valid[i - pending.length] })), clockNow, rules);
+  const rows: Row[] = cycle.map((c, i): Row => {
+    const label = SLOT_LABEL[c.kind as Kind] ?? c.kind;
+    const time = fmtTime(c.occurred_at, tz);
+    if ("key" in c.src) return { key: c.src.key, label, time, pending: true };
+    return { key: c.src.id ? `p${c.src.id}` : `t${i}`, label, time, treated: c.src.treated, day: localDate(c.occurred_at, tz) };
+  });
+  const future = remainingKinds(cycle.length ? cycle[cycle.length - 1] : undefined, hasBreak, clockNow, rules).map((k, i): Row => ({
+    key: `f${i}`, label: SLOT_LABEL[k], future: true,
   }));
-  // Só as correções de hoje e dos dias que o turno mostrado alcança.
-  const shownDays = new Set([localDate(new Date(clockNow).toISOString(), tz), ...shift.map((m) => m.day)]);
-  const shown = treatedMarks(shift, Object.fromEntries(Object.entries(treatments).filter(([d]) => shownDays.has(d))));
-  const rows: Row[] = shown.map((m, i): Row => ({
-    key: "key" in m ? m.key : `t${i}`, label: SLOT_LABEL[m.kind as Kind] ?? "Marcação", time: m.time, treated: m.treated,
-    pending: "pending" in m && m.pending, day: "pending" in m && m.pending ? undefined : m.day,
-  }));
-  const future = remainingKinds(cycle.length ? cycle[cycle.length - 1] : undefined, hasBreak, clockNow, rules)
-    .filter((k) => !shown.some((m) => m.kind === k))
-    .map((k, i): Row => ({ key: `f${i}`, label: SLOT_LABEL[k], future: true }));
 
-  // "Trabalhando desde": o horário corrigido da última batida, quando houver
-  const since = last ? [...shown].reverse().find((m) => m.kind === last.kind)?.time ?? fmtTime(last.occurred_at, tz) : "";
   const statusText =
-    sit === "working" ? `Trabalhando desde ${since}`
-      : sit === "break" ? `Em intervalo desde ${since}`
+    sit === "working" ? `Trabalhando desde ${fmtTime(last!.occurred_at, tz)}`
+      : sit === "break" ? `Em intervalo desde ${fmtTime(last!.occurred_at, tz)}`
         : "Fora do expediente";
   const photoActive = !!company?.photo_enabled && !!user?.photo_consent_at && !!navigator.mediaDevices?.getUserMedia;
   const canSkipBreak = !closed && !appBlocked && hasBreak && next === "inicio_intervalo";
