@@ -42,7 +42,7 @@ export default function Inconsistencies() {
   const [month, setMonth] = useState(params.get("mes") ?? currentMonth(tz));
   const [showResolved, setShowResolved] = useState(false);
   const [data, setData] = useState<Data | null>(null);
-  const [kind, setKind] = useState("");
+  const [kind, setKind] = useState(params.get("tipo") ?? ""); // vindo de um indicador do painel: já filtrado
   const [person, setPerson] = useState<number | "">("");
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -61,7 +61,7 @@ export default function Inconsistencies() {
     }
   }, [month, showResolved]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { setParams({ mes: month }, { replace: true }); }, [month, setParams]);
+  useEffect(() => { setParams(kind ? { mes: month, tipo: kind } : { mes: month }, { replace: true }); }, [month, kind, setParams]);
 
   const people = useMemo(() => {
     const seen = new Map<number, string>();

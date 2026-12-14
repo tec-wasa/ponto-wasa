@@ -533,7 +533,7 @@ export const TOPICS: Topic[] = [
         list: [
           "Use **‹ ›** para trocar o mês. A etiqueta **Fechado** indica mês já fechado.",
           "**Horas trabalhadas** (e previstas até hoje), **Horas extras** (e débitos), **Faltas**, **Atrasos** (dias com entrada depois da tolerância de 5 minutos), **Absenteísmo** (horas perdidas ÷ horas previstas até hoje), **A tratar** (dias com saída não registrada), **Aprovações** pendentes e **Banco de horas**.",
-          "Os quadros em vermelho pedem ação. Toque em **Faltas** ou **A tratar** para ir ao Tratamento, e em **Aprovações** para decidir os pedidos.",
+          "Os quadros em vermelho pedem ação. Toque em **Faltas** ou **A tratar** para ver a lista de quem e em que dia (em Inconsistências, já filtrada); em cada item, **Abrir no tratamento** leva direto ao dia. Toque em **Aprovações** para decidir os pedidos.",
         ],
       },
       {

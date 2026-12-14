@@ -53,7 +53,8 @@ export default function Treatment() {
   const [target, setTarget] = useState<number | "">(Number(params.get("user")) || "");
   const [month, setMonth] = useState(params.get("mes") ?? currentMonth(tz));
   const [data, setData] = useState<Data | null>(null);
-  const [view, setView] = useState<"atencao" | "uteis" | "todos">(params.get("dia") ? "todos" : "uteis");
+  const [view, setView] = useState<"atencao" | "uteis" | "todos">(
+    params.get("dia") ? "todos" : params.get("ver") === "pendencias" ? "atencao" : "uteis");
   const [open, setOpen] = useState<string | null>(params.get("dia")); // vindo das Inconsistências: abre direto no dia
   const [msg, setMsg] = useState<{ type: "ok" | "error"; text: string } | null>(null);
 

@@ -36,6 +36,8 @@ export default function MonthPanel() {
   const t = ready?.totals;
   const pending = ready ? ready.pending.adjustments + ready.pending.absences : 0;
   const treat = can("approvals") ? `/gestao/tratamento?mes=${month}` : undefined;
+  // cada indicador leva à lista do que ele contou (quem e que dia), não a uma tela vazia
+  const problems = (kind: string) => `/gestao/inconsistencias?mes=${month}&tipo=${kind}`;
 
   return (
     <section className="month-panel" aria-labelledby="h-mes">
@@ -60,13 +62,13 @@ export default function MonthPanel() {
             <Kpi label="Horas trabalhadas" value={fmtMinutes(t.worked)} sub={`de ${fmtMinutes(t.expected)} previstas até hoje`} />
             <Kpi label="Horas extras" value={signed(t.extra)} sub={t.debit ? `débitos ${fmtMinutes(t.debit)}` : "sem débitos"} />
             <Kpi label="Faltas" value={String(t.absences)} sub={t.justified ? `${t.justified} dia(s) justificado(s)` : "dias sem marcação"}
-              alert={t.absences > 0} to={treat} />
+              alert={t.absences > 0} to={t.absences > 0 ? problems("falta") : undefined} />
             <Kpi label="Atrasos" value={String(t.late_days)} sub="dias com entrada após a tolerância" />
             {t.absenteeism?.index != null && (
               <Kpi label="Absenteísmo" value={pct(t.absenteeism.index)}
                 sub={`${fmtMinutes(t.absenteeism.lost)} perdidas de ${fmtMinutes(t.absenteeism.planned)} previstas`} />
             )}
-            <Kpi label="A tratar" value={String(t.incomplete)} sub="dias com saída não registrada" alert={t.incomplete > 0} to={treat} />
+            <Kpi label="A tratar" value={String(t.incomplete)} sub="dias com saída não registrada" alert={t.incomplete > 0} to={t.incomplete > 0 ? problems("saida_ausente") : undefined} />
             {can("approvals") && (
               <Kpi label="Aprovações" value={String(pending)} sub={`${ready.pending.adjustments} ajuste(s) · ${ready.pending.absences} ausência(s)`}
                 alert={pending > 0} to="/gestao/aprovacoes" />
@@ -102,7 +104,7 @@ export function ClosingChecklist({ data, current }: { data: MonthOverview; curre
   const items: { label: string; n: number; to?: string; blocks?: boolean }[] = data.closed ? [] : [
     { label: "Ajustes de ponto aguardando decisão", n: c.blocking.adjustments, to: can("approvals") ? "/gestao/aprovacoes" : undefined, blocks: true },
     { label: "Ausências aguardando decisão", n: c.blocking.absences, to: can("approvals") ? "/gestao/aprovacoes" : undefined, blocks: true },
-    { label: "Dias com a saída não registrada", n: c.attention.incomplete, to: can("approvals") ? `/gestao/tratamento?mes=${m}` : undefined },
+    { label: "Dias com a saída não registrada", n: c.attention.incomplete, to: `/gestao/inconsistencias?mes=${m}&tipo=saida_ausente` },
     { label: "Inconsistências abertas", n: c.attention.inconsistencies, to: `/gestao/inconsistencias?mes=${m}` },
   ];
   if (sig.requested > 0) {
@@ -278,7 +280,9 @@ function PeopleRank({ data, treat }: { data: MonthOverview; treat?: string }) {
   const S = SORTS[sort];
   const rows = [...data.people].sort((a, b) => S.order(a, b) || a.name.localeCompare(b.name));
   const scale = Math.max(1, ...rows.map((p) => Math.abs(S.value(p))));
-  const link = (p: MonthPerson) => (treat ? `${treat}&user=${p.user_id}` : `/gestao/espelhos?user=${p.user_id}`);
+  // ordenado por faltas, abre a pessoa já mostrando só os dias com pendência
+  const only = sort === "absences" ? "&ver=pendencias" : "";
+  const link = (p: MonthPerson) => (treat ? `${treat}&user=${p.user_id}${only}` : `/gestao/espelhos?user=${p.user_id}`);
 
   return (
     <section className="card" aria-labelledby="h-pessoas">
