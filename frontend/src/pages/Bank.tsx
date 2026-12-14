@@ -45,11 +45,10 @@ export function TeamBank() {
       )}
       {rows && rows.length > 0 && (
         <section className="card" style={{ padding: "4px 16px" }} aria-label="Saldos">
-          <ul className="plain">
+          <ul className="more-list">
             {rows.map((r) => (
               <li key={r.user_id}>
-                <button className="row-btn" style={{ display: "flex", justifyContent: "space-between", width: "100%" }}
-                  aria-pressed={picked?.user_id === r.user_id} onClick={() => setPicked(picked?.user_id === r.user_id ? null : r)}>
+                <button className="row-btn" aria-pressed={picked?.user_id === r.user_id} onClick={() => setPicked(picked?.user_id === r.user_id ? null : r)}>
                   <span>{r.name}{r.alerts.length > 0 && <span className="warn small"> · ⚠ {r.alerts.map((a) => a.message).join("; ")}</span>}</span>
                   <b className={cls(r.balance)}>{sign(r.balance)}</b>
                 </button>
