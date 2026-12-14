@@ -264,3 +264,22 @@ def test_folha_de_ponto_is_one_portrait_page_with_treated_marks_and_signatures(c
                      "Trabalhadas + Abono", "desconsiderada", "incluída", "Esqueci a saída",
                      "Reconheço a exatidão e confirmo a frequência constante deste cartão", "ANA COLAB", "Página 1 de 1"):
         assert expected in text, expected
+
+
+def test_folha_shows_the_company_overtime_percentages(client, world, db, treated_day):
+    """O percentual da hora extra na folha é o configurado na empresa, não um texto fixo."""
+    from app.models import Company
+
+    company = db.get(Company, 1)
+    company.overtime_rule = {t: {"limit": None, "first": p, "excess": p}
+                             for t, p in (("util", 60), ("sabado", 60), ("domingo", 100), ("feriado", 100))}
+    db.commit()
+    day, _ = treated_day
+    text = " ".join(pdf_text(client.get(f"/mirror/official.pdf?month={day:%Y-%m}", headers=world["emp"]).content).split())
+    assert "Tipo Hora Extra 01: 60%" in text and "Tipo Hora Extra 02: 100%" in text and " 50%" not in text
+
+    company.overtime_rule = {"util": {"limit": 60, "first": 60, "excess": 75}}  # 1ª hora a 60 %, o resto a 75 %
+    db.commit()
+    text = " ".join(pdf_text(client.get(f"/mirror/official.pdf?month={day:%Y-%m}", headers=world["emp"]).content).split())
+    for line in ("Tipo Hora Extra 01: 50%", "Tipo Hora Extra 02: 60%", "Tipo Hora Extra 03: 75%", "Tipo Hora Extra 04: 100%"):
+        assert line in text, line

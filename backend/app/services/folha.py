@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Adjustment, Company, Schedule, User, utcnow
-from . import hourbank, workday
+from . import hourbank, overtime, workday
 from .layout import latin1_safe
 from .mirror import justifications, month_days, schedule_rule, user_marks
 from .punching import KIND_LABEL
@@ -88,7 +88,7 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
             notes.append(f"{w:%d/%m %H:%M} {KIND_LABEL.get(p.kind, '').lower()} desconsiderada: {reasons.get(p.id, '')}")
 
     rows, totals = [], {"worked": 0, "abono": 0, "expected": 0, "balance": 0}
-    extra50 = extra100 = late = faltas_min = night = ficta = 0
+    late = faltas_min = night = ficta = 0
     faltas = 0
     for d in days:
         j = just.get(d.date)
@@ -128,13 +128,13 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
         if d.status == "falta":
             faltas += 1
             faltas_min += -d.balance if d.balance < 0 else expected
-        elif d.balance > 0:
-            if contract:
-                extra50 += d.balance
-            else:
-                extra100 += d.balance
         elif d.balance < 0 and d.punches:
             late += -d.balance
+
+    # as faixas e os percentuais são os da empresa (Empresa > Horas extras), os mesmos dos relatórios e da folha de pagamento
+    he_rule = overtime.company_rule(company)
+    he = overtime.compute(days, he_rule)
+    percents = {b["first"] for b in he_rule.values()} | {b["excess"] for b in he_rule.values() if b["limit"] is not None}
 
     bank = None
     if user.hour_bank_enabled:
@@ -151,7 +151,7 @@ def build_folha(db: Session, company: Company, user: User, year: int, month: int
                      [(WEEKDAY_CAP[wd], plan_periods(p), hm(p.daily_minutes))
                       for wd in workday.weekdays(sched) if (p := workday.plan(sched, wd))]) if sched else [],
         "rows": rows, "totals": totals, "notes": notes, "bank": bank,
-        "summary": {"extra50": extra50, "extra100": extra100, "extras": extra50 + extra100, "late": late,
+        "summary": {"by_percent": [(pc, he.by_percent.get(pc, 0)) for pc in sorted(percents)], "extras": he.total, "late": late,
                     "faltas": faltas, "faltas_min": faltas_min, "night": night, "ficta": ficta},
         "issued_at": local(now),
     }
@@ -284,7 +284,8 @@ def draw_folha(pdf: FPDF, f: dict) -> None:
 
     # Linhas do mês: altura calculada para tudo caber numa página
     y = pdf.get_y() + 3
-    reserved = 76 + (4 if f["notes"] else 0) + 3.4 * min(len(f["notes"]), 4)
+    he_lines = f["summary"]["by_percent"]
+    reserved = 76 + (4 if f["notes"] else 0) + 3.4 * min(len(f["notes"]), 4) + 3.9 * max(0, len(he_lines) - 4)
     rows = f["rows"]
     rh = max(3.2, min(4.6, (pdf.h - 8 - reserved - y - 5) / max(len(rows), 1)))
     widths = [16, 26, 64, 24, 14, 22, 24]
@@ -330,9 +331,9 @@ def draw_folha(pdf: FPDF, f: dict) -> None:
     # Resumo
     s = f["summary"]
     y = pdf.get_y() + 2
-    left = [("Hora extra diurna", ""), ("Tipo Hora Extra 01:   50%", hm(s["extra50"], True)),
-            ("Tipo Hora Extra 02: 100%", hm(s["extra100"], True)), ("Tipo Hora Extra 03:", ""), ("Tipo Hora Extra 04:", ""),
-            ("Horas Extras Totais:", hm(s["extras"], True)), ("Atrasos:", hm(s["late"], True))]
+    types = [(f"Tipo Hora Extra {i:02d}: {pc:>3}%", hm(m, True)) for i, (pc, m) in enumerate(s["by_percent"], 1)]
+    types += [(f"Tipo Hora Extra {i:02d}:", "") for i in range(len(types) + 1, 5)]  # o quadro tem sempre ao menos 4 linhas
+    left = [("Hora extra diurna", ""), *types, ("Horas Extras Totais:", hm(s["extras"], True)), ("Atrasos:", hm(s["late"], True))]
     mid = [("Dias Faltosos:", str(s["faltas"])), ("Faltas em Horas:", hm(s["faltas_min"], True)), ("Horas Sobreaviso:", ""),
            ("Horas Trabalhadas no Sobreaviso:", ""), ("Horas Não-Trabalhadas no Sobreaviso:", ""),
            ("Horas Noturnas:", hm(s["night"], True)), ("Horas Ficta:", hm(s["ficta"], True))]
@@ -344,7 +345,7 @@ def draw_folha(pdf: FPDF, f: dict) -> None:
     if f["bank"]:
         _pair(pdf, "Saldo Anterior de Banco de Horas:", hm(f["bank"]["opening"]), L + 148, y, 40, 12, size=7)
         _pair(pdf, f"Saldo Acumulado até {last:%d/%m/%Y}:", hm(f["bank"]["closing"]), L + 148, y + 3.9, 40, 12, size=7)
-    y += 7 * 3.9 + 2
+    y += max(len(left), len(mid)) * 3.9 + 2
 
     # Observações: marcações tratadas (incluídas com * e desconsideradas), com o motivo
     if f["notes"]:
