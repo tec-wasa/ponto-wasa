@@ -57,7 +57,9 @@ export default function Team() {
   return (
     <>
       <h1 style={{ margin: 0 }}>Painel</h1>
-      <MonthPanel />
+      <div className="painel-cols">
+      <div className="painel-month"><MonthPanel /></div>
+      <div className="painel-now">
       <h2 className="section-sub">Agora</h2>
       <p className="muted small" aria-live="polite" style={{ margin: "4px 0 14px" }}>
         {at ? `Situação em ${d} às ${t}` : `Agora, ${t} · atualiza a cada minuto`}
@@ -119,6 +121,8 @@ export default function Team() {
         </label>
         {at && <button className="link" onClick={() => setAt("")}>Voltar para agora</button>}
       </details>
+      </div>
+      </div>
     </>
   );
 }

@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
-import { IconBars, IconClock, IconHome, IconList, IconMoon, IconMore, IconPeople, IconSun } from "./icons";
+import {
+  IconAlert, IconBars, IconBuilding, IconCalOff, IconCheck, IconClock, IconDash, IconDoc, IconHelp, IconHome, IconHourglass, IconInbox,
+  IconList, IconMenu, IconMoney, IconMoon, IconMore, IconPen, IconPeople, IconSign, IconSun, IconUsersCog, IconWrench,
+} from "./icons";
+import Sidebar, { Crumbs, useSidebar } from "./Sidebar";
 import Account from "./pages/Account";
 import Cadastros, { Empresa } from "./pages/Admin";
 import Approvals from "./pages/Approvals";
@@ -57,16 +61,22 @@ function ThemeToggle() {
   );
 }
 
-export interface NavItem { to: string; label: string; hint: string; icon?: ReactNode; end?: boolean }
+export interface NavItem {
+  to: string; label: string; hint: string;
+  icon?: ReactNode; // só as telas que viram aba no celular
+  ico: ReactNode; // ícone do menu lateral
+  group?: string; // grupo do menu lateral
+  end?: boolean;
+}
 
 /** Os itens de cada área, conforme as permissões. É a única definição de menu (desktop, abas do celular e "Mais"). */
 export function areaItems(can: (p: Permission) => boolean) {
   const mine: NavItem[] = can("punch") ? [
-    { to: "/", label: "Ponto", hint: "Registrar entrada, intervalo e saída", icon: <IconHome />, end: true },
-    { to: "/registros", label: "Registros", hint: "Espelho do mês e comprovantes", icon: <IconList /> },
-    { to: "/solicitacoes", label: "Solicitações", hint: "Corrigir marcação, atestado ou abono", icon: <IconClock /> },
-    { to: "/banco", label: "Banco de horas", hint: "Saldo e extrato" },
-    { to: "/assinaturas", label: "Assinar folha", hint: "Folha de ponto do mês para conferir e assinar" },
+    { to: "/", label: "Ponto", hint: "Registrar entrada, intervalo e saída", icon: <IconHome />, ico: <IconClock />, group: "Meu ponto", end: true },
+    { to: "/registros", label: "Registros", hint: "Espelho do mês e comprovantes", icon: <IconList />, ico: <IconList />, group: "Meu ponto" },
+    { to: "/solicitacoes", label: "Solicitações", hint: "Corrigir marcação, atestado ou abono", icon: <IconClock />, ico: <IconInbox />, group: "Meu ponto" },
+    { to: "/banco", label: "Banco de horas", hint: "Saldo e extrato", ico: <IconHourglass />, group: "Meu ponto" },
+    { to: "/assinaturas", label: "Assinar folha", hint: "Folha de ponto do mês para conferir e assinar", ico: <IconPen />, group: "Meu ponto" },
   ] : [];
   const team = can("team.view");
   const empresa = [
@@ -74,37 +84,37 @@ export function areaItems(can: (p: Permission) => boolean) {
     can("company.settings") && "configurações", can("audit.view") && "auditoria",
   ].filter(Boolean) as string[];
   const mgmt: NavItem[] = [
-    ...(team ? [{ to: "/gestao", label: "Painel", hint: "Quem está trabalhando agora", icon: <IconPeople />, end: true }] : []),
-    ...(can("approvals") ? [{ to: "/gestao/aprovacoes", label: "Aprovações", hint: "Ajustes e ausências aguardando decisão", icon: <IconClock /> }] : []),
-    ...(team ? [{ to: "/gestao/espelhos", label: "Espelhos", hint: "Espelho de ponto de cada pessoa", icon: <IconList /> }] : []),
-    ...(team ? [{ to: "/gestao/assinaturas", label: "Assinaturas", hint: "Quem assinou a folha do mês, quem discordou e quem falta" }] : []),
-    ...(can("approvals") ? [{ to: "/gestao/tratamento", label: "Tratamento", hint: "Corrigir o ponto do mês de cada pessoa" }] : []),
-    ...(team ? [{ to: "/gestao/inconsistencias", label: "Inconsistências", hint: "Falta, intervalo, 11 h entre jornadas, 7º dia, horas extras" }] : []),
-    ...(team ? [{ to: "/gestao/banco", label: "Banco de horas", hint: "Saldos e lançamentos" }] : []),
-    ...(team ? [{ to: "/gestao/ausencias", label: "Ausências", hint: "Atestados, férias, licenças e afastamentos" }] : []),
-    ...(can("closing.manage") ? [{ to: "/gestao/folha", label: "Folha de pagamento", hint: "Horas extras, noturno, faltas e DSR para a Domínio, a Alterdata ou CSV" }] : []),
-    ...(team ? [{ to: "/gestao/relatorios", label: "Relatórios", hint: "Fechamento mensal, banco de horas, ausências", icon: <IconBars /> }] : []),
-    ...(can("people.list") && (can("people.manage") || can("kiosks.view")) ? [{ to: "/gestao/cadastros", label: "Cadastros", hint: "Pessoas, jornadas e centrais" }] : []),
-    ...(empresa.length ? [{ to: "/gestao/empresa", label: "Empresa", hint: empresa.join(", ").replace(/^./, (c) => c.toUpperCase()) }] : []),
+    ...(team ? [{ to: "/gestao", label: "Painel", hint: "Quem está trabalhando agora", icon: <IconPeople />, ico: <IconDash />, group: "Operação", end: true }] : []),
+    ...(can("approvals") ? [{ to: "/gestao/aprovacoes", label: "Aprovações", hint: "Ajustes e ausências aguardando decisão", icon: <IconClock />, ico: <IconCheck />, group: "Operação" }] : []),
+    ...(team ? [{ to: "/gestao/espelhos", label: "Espelhos", hint: "Espelho de ponto de cada pessoa", icon: <IconList />, ico: <IconDoc />, group: "Pessoas" }] : []),
+    ...(team ? [{ to: "/gestao/assinaturas", label: "Assinaturas", hint: "Quem assinou a folha do mês, quem discordou e quem falta", ico: <IconSign />, group: "Pessoas" }] : []),
+    ...(can("approvals") ? [{ to: "/gestao/tratamento", label: "Tratamento", hint: "Corrigir o ponto do mês de cada pessoa", ico: <IconWrench />, group: "Operação" }] : []),
+    ...(team ? [{ to: "/gestao/inconsistencias", label: "Inconsistências", hint: "Falta, intervalo, 11 h entre jornadas, 7º dia, horas extras", ico: <IconAlert />, group: "Operação" }] : []),
+    ...(team ? [{ to: "/gestao/banco", label: "Banco de horas", hint: "Saldos e lançamentos", ico: <IconHourglass />, group: "Pessoas" }] : []),
+    ...(team ? [{ to: "/gestao/ausencias", label: "Ausências", hint: "Atestados, férias, licenças e afastamentos", ico: <IconCalOff />, group: "Pessoas" }] : []),
+    ...(can("closing.manage") ? [{ to: "/gestao/folha", label: "Folha de pagamento", hint: "Horas extras, noturno, faltas e DSR para a Domínio, a Alterdata ou CSV", ico: <IconMoney />, group: "Fechamento" }] : []),
+    ...(team ? [{ to: "/gestao/relatorios", label: "Relatórios", hint: "Fechamento mensal, banco de horas, ausências", icon: <IconBars />, ico: <IconBars />, group: "Fechamento" }] : []),
+    ...(can("people.list") && (can("people.manage") || can("kiosks.view")) ? [{ to: "/gestao/cadastros", label: "Cadastros", hint: "Pessoas, jornadas e centrais", ico: <IconUsersCog />, group: "Administração" }] : []),
+    ...(empresa.length ? [{ to: "/gestao/empresa", label: "Empresa", hint: empresa.join(", ").replace(/^./, (c) => c.toUpperCase()), ico: <IconBuilding />, group: "Administração" }] : []),
   ];
   return { mine, mgmt };
 }
 
-function TopBar({ user, area, both, children }: { user: User; area: "mine" | "mgmt"; both: boolean; children?: ReactNode }) {
+const NEUTRAL_TITLE: Record<string, string> = {
+  "/mais": "Mais", "/conta": "Minha conta", "/ajuda": "Ajuda", "/diagnostico": "Diagnóstico", "/privacidade": "Privacidade", "/termos": "Termos de uso",
+};
+
+function TopBar({ user, title, area, onMenu }: { user: User; title: string; area: string; onMenu: () => void }) {
   return (
     <header className="topbar">
-      <Link to={area === "mgmt" ? "/gestao" : "/"} className="wordmark">Ponto</Link>
-      {both && (
-        <nav className="area-switch" aria-label="Área">
-          <Link to="/" className={area === "mine" ? "on" : ""} aria-current={area === "mine" ? "page" : undefined}>Meu ponto</Link>
-          <Link to="/gestao" className={area === "mgmt" ? "on" : ""} aria-current={area === "mgmt" ? "page" : undefined}>Gestão</Link>
-        </nav>
-      )}
-      {children}
+      <button className="icon-btn mob-only" onClick={onMenu} aria-label="Abrir o menu"><IconMenu /></button>
+      <Link to="/" className="wordmark mob-only">Ponto</Link>
+      <Crumbs area={area} title={title} />
+      <span className="grow" />
       <div className="topbar-actions">
-        <Link to="/ajuda" className="icon-btn help-btn" aria-label="Ajuda: manual do aplicativo" title="Ajuda">?</Link>
+        <Link to="/ajuda" className="icon-btn help-btn" aria-label="Ajuda: manual do aplicativo" title="Ajuda"><IconHelp /></Link>
         <ThemeToggle />
-        <NavLink to="/conta" className="avatar" aria-label={`Minha conta: ${user.name}`}>{initials(user.name)}</NavLink>
+        <NavLink to="/conta" className="avatar mob-only" aria-label={`Minha conta: ${user.name}`}>{initials(user.name)}</NavLink>
       </div>
     </header>
   );
@@ -118,6 +128,9 @@ export default function App() {
   const punches = can("punch");
   const ready = !!company && !restriction;
   const lastArea = useRef<"mine" | "mgmt">("mine"); // "Mais", "Minha conta" e "Diagnóstico" ficam na área de onde a pessoa veio
+  const sb = useSidebar();
+  const closeDrawer = sb.setDrawer;
+  useEffect(() => closeDrawer(false), [location.pathname, closeDrawer]); // a gaveta do celular fecha ao trocar de tela
 
   // Marcações feitas sem internet: enviadas ao voltar a rede, ao abrir o app e a cada 30 s enquanto houver conexão.
   useEffect(() => {
@@ -150,7 +163,7 @@ export default function App() {
   if (restriction) {
     // Pendência de segurança (senha temporária ou 2FA exigido): só a tela de conta, até resolver.
     return (
-      <div className="shell">
+      <div className="shell plain">
         <header className="topbar">
           <span className="wordmark">Ponto</span>
           <div className="topbar-actions"><ThemeToggle /><button className="link" onClick={logout}>Sair</button></div>
@@ -175,13 +188,17 @@ export default function App() {
   const tabs = items.filter((i) => i.icon).slice(0, 3);
   const moreActive = !tabs.some((t) => (t.end ? path === t.to : path.startsWith(t.to)));
 
+  const current = items
+    .filter((i) => (i.end ? path === i.to : path === i.to || path.startsWith(`${i.to}/`)))
+    .sort((x, y) => y.to.length - x.to.length)[0];
+  const title = current?.label ?? NEUTRAL_TITLE[path] ?? "Ponto";
+
   return (
-    <div className="shell">
-      <TopBar user={user} area={area} both={both}>
-        <nav className="topnav" aria-label="Navegação principal">
-          {items.map((i) => <NavLink key={i.to} to={i.to} end={i.end}>{i.label}</NavLink>)}
-        </nav>
-      </TopBar>
+    <div className={`shell has-sb ${sb.collapsed ? "is-collapsed" : ""}`}>
+      <Sidebar items={items} area={area} both={both} user={user} company={company} collapsed={sb.collapsed}
+        onToggle={() => sb.setCollapsed(!sb.collapsed)} drawer={sb.drawer} onClose={() => sb.setDrawer(false)} onLogout={logout} />
+      <div className="main-col">
+      <TopBar user={user} title={title} area={area === "mgmt" ? "Gestão" : "Meu ponto"} onMenu={() => sb.setDrawer(true)} />
       {!online && punches && area === "mine" && (
         <p className="banner" role="status">
           Sem conexão. Você ainda pode registrar ponto: a marcação fica guardada e é enviada quando a internet voltar.
@@ -227,6 +244,7 @@ export default function App() {
         {tabs.map((t) => <NavLink key={t.to} to={t.to} end={t.end}>{t.icon}{t.label}</NavLink>)}
         <NavLink to="/mais" className={moreActive ? "active" : ""}><IconMore />Mais</NavLink>
       </nav>
+      </div>
     </div>
   );
 }
