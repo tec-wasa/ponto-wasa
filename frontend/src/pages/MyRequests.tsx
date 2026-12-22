@@ -65,6 +65,7 @@ export default function MyRequests() {
       <h1>Solicitações</h1>
       {msg && <p className={`alert ${msg.type}`} role={msg.type === "error" ? "alert" : "status"}>{msg.text}</p>}
 
+      <div className="split">
       <section className="card" aria-labelledby="h-novo">
         <h2 id="h-novo" className="section-title">Novo pedido</h2>
         <div className="seg" role="group" aria-label="Tipo de pedido">
@@ -103,6 +104,7 @@ export default function MyRequests() {
           </ul>
         )}
       </section>
+      </div>
     </>
   );
 }

@@ -131,6 +131,8 @@ export default function Treatment() {
       {data?.closed && <p className="alert info">Este mês está fechado. Para corrigir, reabra em Empresa &gt; Fechamento.</p>}
       {data && !data.can_treat && !data.closed && <p className="alert info">Você acompanha esta pessoa, mas não trata o ponto dela.</p>}
 
+      <div className={t ? "split aside-left" : undefined}>
+      <div>
       {t && (
         <section className="card summary" aria-label="Resumo do mês">
           <div className="summary-main">
@@ -145,9 +147,7 @@ export default function Treatment() {
         </section>
       )}
 
-      {data && (
-        <>
-          {editable && toFill.length > 0 && (
+      {data && editable && toFill.length > 0 && (
             <div style={{ marginBottom: 10 }}>
               {filling ? (
                 <FillForm dates={toFill} userId={data.user.id} act={act} onDone={() => setFilling(false)}
@@ -156,7 +156,11 @@ export default function Treatment() {
                 <button onClick={() => setFilling(true)}>Preencher pela escala ({toFill.length} dia(s) pendente(s))</button>
               )}
             </div>
-          )}
+      )}
+      </div>
+
+      {data && (
+        <div>
           <div className="seg" role="group" aria-label="Quais dias mostrar">
             <button className={view === "atencao" ? "on" : ""} aria-pressed={view === "atencao"} onClick={() => setView("atencao")}>
               Pendências{pendingDays > 0 && <span className="count">{pendingDays}</span>}
@@ -172,8 +176,9 @@ export default function Treatment() {
             <DayModal key={openDay.date} d={openDay} tz={tz} editable={editable} canJustify={!!data.can_justify && !data.closed}
               userId={data.user.id} act={act} onClose={() => setOpen(null)} />
           )}
-        </>
+        </div>
       )}
+      </div>
     </>
   );
 }

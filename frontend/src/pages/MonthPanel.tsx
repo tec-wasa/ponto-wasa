@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import type { MonthOverview, MonthPerson } from "../types";
+import { IconAlert, IconCalOff, IconCheck, IconClock, IconDash, IconHourglass, IconMoney, IconBars } from "../icons";
 import { currentMonth, fmtMinutes, fmtMonth, shiftMonth, todayLocal } from "../util";
 
 // Cores validadas para daltonismo (claro e escuro) em styles.css: --chart-ok, --chart-warn, --chart-bad.
@@ -59,22 +60,22 @@ export default function MonthPanel() {
           {ready.closing && <ClosingChecklist data={ready} current={month === now} />}
 
           <div className="kpis">
-            <Kpi label="Horas trabalhadas" value={fmtMinutes(t.worked)} sub={`de ${fmtMinutes(t.expected)} previstas até hoje`} />
-            <Kpi label="Horas extras" value={signed(t.extra)} sub={t.debit ? `débitos ${fmtMinutes(t.debit)}` : "sem débitos"} />
-            <Kpi label="Faltas" value={String(t.absences)} sub={t.justified ? `${t.justified} dia(s) justificado(s)` : "dias sem marcação"}
+            <Kpi icon={<IconClock />} label="Horas trabalhadas" value={fmtMinutes(t.worked)} sub={`de ${fmtMinutes(t.expected)} previstas até hoje`} />
+            <Kpi icon={<IconMoney />} label="Horas extras" value={signed(t.extra)} sub={t.debit ? `débitos ${fmtMinutes(t.debit)}` : "sem débitos"} />
+            <Kpi icon={<IconCalOff />} tone="bad" label="Faltas" value={String(t.absences)} sub={t.justified ? `${t.justified} dia(s) justificado(s)` : "dias sem marcação"}
               alert={t.absences > 0} to={t.absences > 0 ? problems("falta") : undefined} />
-            <Kpi label="Atrasos" value={String(t.late_days)} sub="dias com entrada após a tolerância" />
+            <Kpi icon={<IconDash />} tone="warn" label="Atrasos" value={String(t.late_days)} sub="dias com entrada após a tolerância" />
             {t.absenteeism?.index != null && (
-              <Kpi label="Absenteísmo" value={pct(t.absenteeism.index)}
+              <Kpi icon={<IconBars />} label="Absenteísmo" value={pct(t.absenteeism.index)}
                 sub={`${fmtMinutes(t.absenteeism.lost)} perdidas de ${fmtMinutes(t.absenteeism.planned)} previstas`} />
             )}
-            <Kpi label="A tratar" value={String(t.incomplete)} sub="dias com saída não registrada" alert={t.incomplete > 0} to={t.incomplete > 0 ? problems("saida_ausente") : undefined} />
+            <Kpi icon={<IconAlert />} tone="warn" label="A tratar" value={String(t.incomplete)} sub="dias com saída não registrada" alert={t.incomplete > 0} to={t.incomplete > 0 ? problems("saida_ausente") : undefined} />
             {can("approvals") && (
-              <Kpi label="Aprovações" value={String(pending)} sub={`${ready.pending.adjustments} ajuste(s) · ${ready.pending.absences} ausência(s)`}
+              <Kpi icon={<IconCheck />} label="Aprovações" value={String(pending)} sub={`${ready.pending.adjustments} ajuste(s) · ${ready.pending.absences} ausência(s)`}
                 alert={pending > 0} to="/gestao/aprovacoes" />
             )}
             {ready.bank.people > 0 && (
-              <Kpi label="Banco de horas" value={signed(ready.bank.balance)}
+              <Kpi icon={<IconHourglass />} label="Banco de horas" value={signed(ready.bank.balance)}
                 sub={ready.bank.alerts ? `${ready.bank.alerts} pessoa(s) com alerta` : `${ready.bank.people} pessoa(s), sem alertas`}
                 alert={ready.bank.alerts > 0} to="/gestao/banco" />
             )}
@@ -146,10 +147,15 @@ export function ClosingChecklist({ data, current }: { data: MonthOverview; curre
   );
 }
 
-function Kpi({ label, value, sub, alert, to }: { label: string; value: string; sub: string; alert?: boolean; to?: string }) {
+function Kpi({ label, value, sub, alert, to, icon, tone }: {
+  label: string; value: string; sub: string; alert?: boolean; to?: string; icon?: ReactNode; tone?: "bad" | "warn";
+}) {
   const body = (
     <>
-      <span className="kpi-label">{label}</span>
+      <span className="kpi-top">
+        {icon && <span className={`chip-ico ${alert && tone ? tone : ""}`} aria-hidden="true">{icon}</span>}
+        <span className="kpi-label">{label}</span>
+      </span>
       <span className="kpi-value">{value}</span>
       <span className="kpi-sub">{sub}</span>
     </>

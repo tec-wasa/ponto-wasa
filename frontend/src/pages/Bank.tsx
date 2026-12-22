@@ -216,7 +216,8 @@ function BankView({ userId, entries, onChange }: { userId?: number; entries?: bo
         <p className="card muted">{userId ? "Esta pessoa não usa banco de horas." : "Você não usa banco de horas: as horas a mais ou a menos aparecem só no seu espelho."}</p>
       )}
       {summary?.enabled && (
-        <>
+        <div className="split aside-left">
+          <div>
           <section className="card hero" aria-label="Saldo do banco de horas">
             <span className="section-title">Saldo atual</span>
             <div className={`hero-balance ${cls(summary.balance)}`}>{sign(summary.balance)}</div>
@@ -229,7 +230,9 @@ function BankView({ userId, entries, onChange }: { userId?: number; entries?: bo
           </section>
 
           {summary.alerts.map((a) => <p key={a.code} className="alert error" role="alert">⚠ {a.message}</p>)}
+          </div>
 
+          <div>
           <section className="card" aria-labelledby="h-extrato">
             <h2 id="h-extrato" className="section-title">Extrato</h2>
             <div className="grid2 keep">
@@ -272,7 +275,8 @@ function BankView({ userId, entries, onChange }: { userId?: number; entries?: bo
                 onFail={(t) => setMsg({ type: "error", text: t })} />
             </details>
           )}
-        </>
+          </div>
+        </div>
       )}
     </>
   );

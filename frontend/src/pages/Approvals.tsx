@@ -1,3 +1,4 @@
+import { PENDING_EVENT } from "../Sidebar";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -41,6 +42,7 @@ export default function Approvals() {
       setMsg({ type: "ok", text: approve ? "Pedido aprovado." : "Pedido rejeitado." });
       setOpen(null);
       setNote("");
+      window.dispatchEvent(new Event(PENDING_EVENT)); // o número no menu lateral se atualiza
       await load();
     } catch (e) {
       setMsg({ type: "error", text: e instanceof Error ? e.message : "Erro" });

@@ -643,3 +643,52 @@ a.kpi:hover { transform: translateY(-2px); }
 /* Listas e tabelas: respiro e linhas com destaque ao passar o mouse */
 th { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
 @media (min-width: 768px) { tbody tr:hover td { background: var(--surface-2); } }
+
+/* Número de pendências no menu e ícones dos indicadores */
+.badge { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 99px; background: var(--warn-bg); color: var(--warn-text); font-size: 12px; font-weight: 700; display: grid; place-items: center; font-family: var(--font-display); }
+@media (min-width: 768px) {
+  .is-collapsed .item .badge { position: absolute; top: 5px; right: 9px; min-width: 9px; width: 9px; height: 9px; padding: 0; font-size: 0; background: var(--danger); border: 2px solid var(--surface); box-sizing: content-box; }
+}
+.kpi-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.chip-ico { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent-text); }
+.chip-ico.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.chip-ico.warn { background: var(--warn-bg); color: var(--warn-text); }
+.kpi .kpi-label { text-transform: none; letter-spacing: 0; font-size: 13.5px; }
+
+/* Entrar */
+body:has(.login-page) { background: radial-gradient(900px 480px at 50% -8%, var(--accent-soft), transparent 70%), var(--bg); }
+.login-page { max-width: 440px; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: 32px 20px 56px; }
+.login-brand { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; font-size: 26px; letter-spacing: -.02em; margin-bottom: 22px; }
+.login-brand .logo { width: 44px; height: 44px; border-radius: 14px; background: var(--accent); color: var(--accent-on); display: grid; place-items: center; }
+.login-page .card { padding: 24px; margin-top: 14px; }
+.login-page > p.muted { margin: 0 0 6px; }
+
+/* Largura: leitura confortável nas telas de lista e formulário; larga onde há painéis, tabelas e gráficos */
+@media (min-width: 768px) {
+  main { max-width: 1120px; }
+  main:has(.punch-layout), main:has(.month-panel), main:has(table), main:has(.dash-grid), main:has(.mirror-wide) { max-width: 1480px; }
+}
+
+/* Cartões lado a lado (Relatórios, Empresa, Conta) */
+.cards-grid { display: grid; gap: 18px; }
+.cards-grid > .card { margin-bottom: 0; min-width: 0; }
+@media (min-width: 1000px) { .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+
+/* Duas colunas no computador (resumo ao lado da lista, formulário ao lado dos pedidos) */
+.split { display: grid; gap: 18px; }
+.split > .card, .split > div > .card { margin-bottom: 14px; }
+@media (min-width: 1000px) {
+  .split { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .split.aside-left { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
+  .split.aside-left > :first-child { position: sticky; top: 84px; }
+}
+
+/* Pedidos e inconsistências: lista de cartões lado a lado */
+.card:has(> ul.plain > li.request) { background: transparent; border: 0; box-shadow: none; padding: 0; }
+ul.plain:has(> li.request) { display: grid; gap: 14px; }
+@media (min-width: 1000px) { ul.plain:has(> li.request) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+ul.plain > li.request { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px 18px; box-shadow: var(--shadow); min-width: 0; }
+.card ul.plain > li.request { background: var(--surface-2); box-shadow: none; }
+
+/* Dentro de colunas estreitas a lista de pedidos fica numa coluna só */
+@media (min-width: 1000px) { .split ul.plain:has(> li.request) { grid-template-columns: minmax(0, 1fr); } }

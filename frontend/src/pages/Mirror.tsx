@@ -158,6 +158,7 @@ export default function Mirror({ mode = "self" }: { mode?: "self" | "team" }) {
       {error && <p className="alert error" role="alert">{error}</p>}
       {loading && !data && <p className="muted" role="status">Carregando…</p>}
 
+      <div className={t ? "split aside-left" : undefined}>
       {t && (
         <section className="card summary" aria-label="Resumo do mês">
           <div className="summary-main">
@@ -185,7 +186,7 @@ export default function Mirror({ mode = "self" }: { mode?: "self" | "team" }) {
       )}
 
       {data && (
-        <>
+        <div>
           <div className="seg" role="group" aria-label="Quais dias mostrar">
             <button className={view === "uteis" ? "on" : ""} aria-pressed={view === "uteis"} onClick={() => setView("uteis")}>Dias úteis</button>
             <button className={view === "atencao" ? "on" : ""} aria-pressed={view === "atencao"} onClick={() => setView("atencao")}>
@@ -238,8 +239,9 @@ export default function Mirror({ mode = "self" }: { mode?: "self" | "team" }) {
               );
             })}
           </section>
-        </>
+        </div>
       )}
+      </div>
 
       {canSeePhotos && target && photos.length > 0 && (
         <section className="card" aria-labelledby="h-fotos">

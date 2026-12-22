@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
+import { api } from "./api";
 import type { NavItem } from "./App";
 import { IconBrief, IconBuilding, IconClock, IconCollapse, IconLogout, IconUser } from "./icons";
 import type { Company, User } from "./types";
@@ -9,6 +10,26 @@ import { ROLE_LABEL, initials } from "./util";
 const GROUP_ORDER = ["Meu ponto", "Operação", "Pessoas", "Fechamento", "Administração"];
 
 const KEY = "ponto.sidebar";
+export const PENDING_EVENT = "ponto:pending";
+
+/** Quantos pedidos (ajustes e ausências) aguardam decisão: o número do item "Aprovações" no menu. Só para quem aprova. */
+export function usePendingApprovals(enabled: boolean, where: string): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!enabled) { setN(0); return; }
+    let alive = true;
+    const load = () => {
+      Promise.all([api<unknown[]>("/adjustments?status=pending"), api<unknown[]>("/absences?status=pending")])
+        .then(([a, b]) => { if (alive) setN(a.length + b.length); })
+        .catch(() => undefined); // sem número: o menu segue funcionando
+    };
+    load();
+    const t = setInterval(load, 90_000);
+    window.addEventListener(PENDING_EVENT, load);
+    return () => { alive = false; clearInterval(t); window.removeEventListener(PENDING_EVENT, load); };
+  }, [enabled, where]);
+  return n;
+}
 const readCollapsed = (): boolean => {
   try {
     const v = localStorage.getItem(KEY);
@@ -53,9 +74,10 @@ interface Props {
   drawer: boolean;
   onClose: () => void;
   onLogout: () => void;
+  badges?: Record<string, number>; // número de pendências por item do menu (chave = endereço)
 }
 
-export default function Sidebar({ items, area, both, user, company, collapsed, onToggle, drawer, onClose, onLogout }: Props) {
+export default function Sidebar({ items, area, both, user, company, collapsed, onToggle, drawer, onClose, onLogout, badges = {} }: Props) {
   const tip = useRef<HTMLDivElement>(null);
   const [tipText, setTipText] = useState("");
 
@@ -122,8 +144,9 @@ export default function Sidebar({ items, area, both, user, company, collapsed, o
             <div className="grp" key={g.label}>
               <div className="grp-label">{g.label}</div>
               {g.items.map((i) => (
-                <NavLink key={i.to} to={i.to} end={i.end} className="item" data-tip={i.label} onClick={onClose}>
+                <NavLink key={i.to} to={i.to} end={i.end} className="item" data-tip={badges[i.to] ? `${i.label} · ${badges[i.to]}` : i.label} onClick={onClose}>
                   {i.ico}<span className="label">{i.label}</span>
+                  {badges[i.to] > 0 && <span className="badge" aria-label={`${badges[i.to]} aguardando`}>{badges[i.to]}</span>}
                 </NavLink>
               ))}
             </div>

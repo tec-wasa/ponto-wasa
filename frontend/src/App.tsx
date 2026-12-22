@@ -5,7 +5,7 @@ import {
   IconAlert, IconBars, IconBuilding, IconCalOff, IconCheck, IconClock, IconDash, IconDoc, IconHelp, IconHome, IconHourglass, IconInbox,
   IconList, IconMenu, IconMoney, IconMoon, IconMore, IconPen, IconPeople, IconSign, IconSun, IconUsersCog, IconWrench,
 } from "./icons";
-import Sidebar, { Crumbs, useSidebar } from "./Sidebar";
+import Sidebar, { Crumbs, usePendingApprovals, useSidebar } from "./Sidebar";
 import Account from "./pages/Account";
 import Cadastros, { Empresa } from "./pages/Admin";
 import Approvals from "./pages/Approvals";
@@ -129,6 +129,7 @@ export default function App() {
   const ready = !!company && !restriction;
   const lastArea = useRef<"mine" | "mgmt">("mine"); // "Mais", "Minha conta" e "Diagnóstico" ficam na área de onde a pessoa veio
   const sb = useSidebar();
+  const pendingApprovals = usePendingApprovals(can("approvals") && !restriction && !!user, location.pathname);
   const closeDrawer = sb.setDrawer;
   useEffect(() => closeDrawer(false), [location.pathname, closeDrawer]); // a gaveta do celular fecha ao trocar de tela
 
@@ -196,7 +197,7 @@ export default function App() {
   return (
     <div className={`shell has-sb ${sb.collapsed ? "is-collapsed" : ""}`}>
       <Sidebar items={items} area={area} both={both} user={user} company={company} collapsed={sb.collapsed}
-        onToggle={() => sb.setCollapsed(!sb.collapsed)} drawer={sb.drawer} onClose={() => sb.setDrawer(false)} onLogout={logout} />
+        badges={{ "/gestao/aprovacoes": pendingApprovals }} onToggle={() => sb.setCollapsed(!sb.collapsed)} drawer={sb.drawer} onClose={() => sb.setDrawer(false)} onLogout={logout} />
       <div className="main-col">
       <TopBar user={user} title={title} area={area === "mgmt" ? "Gestão" : "Meu ponto"} onMenu={() => sb.setDrawer(true)} />
       {!online && punches && area === "mine" && (

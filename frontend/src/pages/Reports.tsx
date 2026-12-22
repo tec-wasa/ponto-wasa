@@ -54,6 +54,7 @@ export default function Reports() {
       {error && <p className="alert error" role="alert">{error}</p>}
       {done && <p className="alert ok" role="status">{done}</p>}
 
+      <div className="cards-grid">
       <section className="card" aria-labelledby="r-mensal">
         <h2 id="r-mensal" className="section-title">Fechamento mensal</h2>
         <p className="muted small">Horas trabalhadas, saldo, faltas, dias justificados e banco de horas de cada pessoa.</p>
@@ -125,6 +126,7 @@ export default function Reports() {
           {buttons("d", `/reports/kiosk-divergences?${new URLSearchParams({ start, end })}`, `divergencias-central-${start}-${end}`, !start || !end)}
         </section>
       )}
+      </div>
     </>
   );
 }

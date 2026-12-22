@@ -1,3 +1,4 @@
+import { IconClock } from "../icons";
 import { useState, type FormEvent } from "react";
 import InstallAdvice from "../components/InstallAdvice";
 import { Link } from "react-router-dom";
@@ -50,8 +51,9 @@ export default function Login() {
   const passwordForm = !hasGoogle || showPassword || askOtp;
 
   return (
-    <main style={{ maxWidth: 420, paddingTop: "12vh" }}>
-      <h1>Ponto</h1>
+    <main className="login-page">
+      <div className="login-brand"><span className="logo" aria-hidden="true"><IconClock /></span><span>Ponto</span></div>
+      <h1>Bem-vindo de volta</h1>
       <p className="muted">Entre para registrar e acompanhar sua jornada.</p>
       <InstallAdvice compact />
       <section className="card">

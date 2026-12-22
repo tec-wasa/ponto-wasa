@@ -113,8 +113,8 @@ export function ReminderCard({ compact = false }: { compact?: boolean }) {
     <section className="card" aria-labelledby="h-lembrete">
       <h2 id="h-lembrete" className="section-title">Lembrete de batida</h2>
       <p className="muted small" style={{ marginTop: 0 }}>
-        Se passar {r.delay} minutos do horário da sua escala e a batida não tiver sido feita, este aparelho recebe um aviso. Uma vez por
-        batida; não avisa em folga, feriado nem ausência.
+        Se passar {r.delay} minutos do horário da sua escala e a batida não tiver sido feita, este aparelho recebe um aviso. Ele se repete a cada
+        10 minutos, até 3 vezes, ou até você bater o ponto; não avisa em folga, feriado nem ausência.
       </p>
       {r.state === "ios-browser" && (
         <p className="alert info small">No iPhone, o lembrete só funciona com o Ponto instalado: no Safari, toque em Compartilhar &gt;
