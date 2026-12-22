@@ -8,6 +8,7 @@ export interface Store {
 export interface QueuedPunch {
   key: string; // idempotência: reenviar nunca duplica a marcação
   kind: string;
+  resume?: boolean; // "Voltei a trabalhar": entrada de retorno depois da saída
   occurred_at: string; // ISO UTC: hora do aparelho corrigida pelo desvio
   device_time: string; // hora crua do relógio do aparelho
   skew_ms: number;

@@ -63,6 +63,8 @@ export interface Identified {
   next_kind: string;
   next_label: string;
   sequence: number;
+  total: number; // 4 (ou 2 sem intervalo); 6 no par extra
+  resume: boolean; // a saída já foi registrada: confirmar "Voltei a trabalhar" registra a Segunda Entrada
   has_break: boolean;
 }
 
@@ -80,9 +82,9 @@ export const getState = () => call<KioskState>("/kiosk/state");
 export const identify = (method: "qr" | "code" | "cpf", value: string, pin?: string) =>
   call<Identified>("/kiosk/identify", { method, value, ...(pin ? { pin } : {}) });
 export const consentPhoto = (ticket: string) => call<{ ok: boolean }>("/kiosk/consent-photo", { ticket });
-export const punch = (ticket: string, photo: string, lat?: number, lon?: number) =>
+export const punch = (ticket: string, photo: string, lat?: number, lon?: number, resume?: boolean) =>
   call<PunchResult>("/kiosk/punch", {
-    ticket, photo, latitude: lat, longitude: lon, client_key: crypto.randomUUID(),
+    ticket, photo, latitude: lat, longitude: lon, client_key: crypto.randomUUID(), ...(resume ? { resume: true } : {}),
   });
 
 export const offlinePunch = (i: { key: string; qr: string; photo: string; occurred_at: string; device_time: string; skew_ms: number; latitude?: number; longitude?: number }) =>

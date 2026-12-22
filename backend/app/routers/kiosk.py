@@ -20,7 +20,21 @@ from ..models import AuditLog, Company, Kiosk, KioskTicket, Punch, User
 from ..security import verify_password
 from ..services import audit, badges, clock, photos
 from ..services import kiosk as svc
-from ..services.punching import KIND_LABEL, PunchError, day_closed, has_break, month_of, next_kind, register_punch
+from ..services.punching import (
+    MAX_MARKS,
+    PunchError,
+    _crosses,
+    can_resume,
+    day_closed,
+    has_break,
+    kind_label,
+    month_of,
+    next_kind,
+    recent_marks,
+    register_punch,
+    resumed_open,
+    shift_marks,
+)
 
 router = APIRouter(tags=["central do ponto"])
 
@@ -102,11 +116,22 @@ def _identify_throttled(db: Session, kiosk: Kiosk) -> bool:
     return n >= 30
 
 
-def _next_info(db: Session, user: User, now: datetime) -> dict:
-    kind = next_kind(db, user, now)
+def _next_info(db: Session, user: User, company: Company, now: datetime, resume: bool = False) -> dict:
+    """Próxima batida. Com `resume`, a jornada já estava encerrada e a pessoa pode voltar (Segunda Entrada, até a 6ª batida)."""
     with_break = has_break(db, user)
-    seq = (["entrada", "inicio_intervalo", "fim_intervalo", "saida"] if with_break else ["entrada", "saida"]).index(kind) + 1
-    return {"next_kind": kind, "next_label": KIND_LABEL[kind], "sequence": seq, "has_break": with_break}
+    after = resumed_open(db, user, now)
+    in_shift = len(shift_marks(recent_marks(db, user, now), company, _crosses(db, user)))
+    if resume:
+        kind, seq, total = "entrada", in_shift + 1, MAX_MARKS
+    else:
+        kind = next_kind(db, user, now)
+        if after:  # par extra em andamento: só falta a saída
+            seq, total = in_shift + 1, MAX_MARKS
+        else:
+            seq = (["entrada", "inicio_intervalo", "fim_intervalo", "saida"] if with_break else ["entrada", "saida"]).index(kind) + 1
+            total = 4 if with_break else 2
+    return {"next_kind": kind, "next_label": kind_label(kind, resumed=resume, after_resumed=after), "sequence": seq,
+            "total": total, "has_break": with_break, "resume": resume}
 
 
 @router.post("/kiosk/identify")
@@ -137,9 +162,12 @@ def identify(body: IdentifyIn, request: Request, kiosk: Kiosk = Depends(get_kios
             db.commit()  # guarda a contagem de falhas / bloqueio
             raise deny()
 
+    resume = False
     try:
         if day_closed(db, user, company, now):
-            raise HTTPException(409, {"code": "day_closed", "message": "Jornada encerrada: a saída de hoje já foi registrada."})
+            if not can_resume(db, user, company, now):  # já tem as 6 batidas
+                raise HTTPException(409, {"code": "day_closed", "message": "Jornada encerrada: a saída de hoje já foi registrada."})
+            resume = True  # a saída já foi registrada: a pessoa pode confirmar que voltou a trabalhar
     except PunchError as e:  # pragma: no cover
         raise HTTPException(e.status, e.message) from None
 
@@ -147,7 +175,7 @@ def identify(body: IdentifyIn, request: Request, kiosk: Kiosk = Depends(get_kios
     audit.log(db, user, "kiosk_identify", "kiosk", kiosk.id, after={"method": body.method}, ip=client_ip(request))
     db.commit()
     return {"ticket": ticket, "expires_in": settings.kiosk_ticket_seconds, "first_name": user.name.strip().split()[0],
-            "needs_consent": user.photo_consent_at is None, "photo_required": True, **_next_info(db, user, now)}
+            "needs_consent": user.photo_consent_at is None, "photo_required": True, **_next_info(db, user, company, now, resume)}
 
 
 class TicketIn(BaseModel):
@@ -174,6 +202,7 @@ class KioskPunchIn(BaseModel):
     latitude: float | None = Field(None, ge=-90, le=90)
     longitude: float | None = Field(None, ge=-180, le=180)
     client_key: str | None = Field(None, max_length=100)
+    resume: bool = Field(False, description="Voltei a trabalhar: Segunda Entrada depois da saída (até 6 batidas no dia)")
 
 
 @router.post("/kiosk/punch", status_code=201)
@@ -197,20 +226,23 @@ def punch(body: KioskPunchIn, request: Request, kiosk: Kiosk = Depends(get_kiosk
             status = clock.clock_status()
             if status.drift_seconds is not None and not status.ok:
                 raise PunchError(503, "Relógio do servidor fora de sincronismo com a Hora Legal Brasileira")
-        if day_closed(db, user, company, now):
+        if day_closed(db, user, company, now) and not body.resume:
             raise HTTPException(409, {"code": "day_closed", "message": "Jornada encerrada: a saída de hoje já foi registrada."})
         svc.consume_ticket(db, ticket.nonce, now)
         dist = None
         if body.latitude is not None and body.longitude is not None and kiosk.latitude is not None and kiosk.longitude is not None:
             dist = svc.distance_m(body.latitude, body.longitude, kiosk.latitude, kiosk.longitude)
+        after = resumed_open(db, user, now)
         p = register_punch(
             db, user, kind=None, occurred_at=now, collector="04", device_id=f"kiosk:{kiosk.id}", client_key=body.client_key,
             latitude=body.latitude, longitude=body.longitude, kiosk_id=kiosk.id, distance_m=dist, keep_location=True,
+            resume=body.resume,
         )
         photos.save(db, p, month_of(company, p.occurred_at), data)  # foto obrigatória: sem ela, nada é gravado
         outside = None if dist is None else dist > kiosk.radius_m
         audit.log(db, user, "kiosk_punch", "punch", p.id, ip=client_ip(request),
-                  after={"nsr": p.nsr, "kind": p.kind, "kiosk": kiosk.id, "distance_m": dist, "outside_radius": outside})
+                  after={"nsr": p.nsr, "kind": p.kind, "kiosk": kiosk.id, "distance_m": dist, "outside_radius": outside}
+                  | ({"resume": True} if body.resume else {}))
         db.commit()
     except PunchError as e:
         db.rollback()
@@ -225,7 +257,8 @@ def punch(body: KioskPunchIn, request: Request, kiosk: Kiosk = Depends(get_kiosk
         db.rollback()
         raise
     local = p.occurred_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(company.timezone))
-    return {"nsr": p.nsr, "kind": p.kind, "label": KIND_LABEL[p.kind], "occurred_at": p.occurred_at.isoformat() + "Z",
+    return {"nsr": p.nsr, "kind": p.kind, "label": kind_label(p.kind, resumed=p.resumed, after_resumed=after),
+            "occurred_at": p.occurred_at.isoformat() + "Z",
             "time_local": local.strftime("%H:%M"), "hash_short": f"{p.hash[:4]}…{p.hash[-4:]}", "first_name": user.name.strip().split()[0],
             "distance_m": dist, "outside_radius": outside, "photo": True}
 
@@ -288,6 +321,7 @@ def offline_punch(body: OfflinePunchIn, request: Request, kiosk: Kiosk = Depends
                                          or_(Punch.client_key.is_(None), Punch.client_key != body.client_key)).limit(1)).first():
         # o tipo é decidido pelo servidor pela ordem: com batida mais nova já registrada, a ordem não se decide sozinha
         raise reject("Já existe uma batida posterior a esta. Peça a inclusão por ajuste", user)
+    after_off = resumed_open(db, user, moment)
     try:
         p = register_punch(
             db, user, kind=None, occurred_at=moment, collector="04", offline=True, device_id=f"kiosk:{kiosk.id}",
@@ -306,7 +340,7 @@ def offline_punch(body: OfflinePunchIn, request: Request, kiosk: Kiosk = Depends
     except photos.PhotoError as e:
         db.rollback()
         raise HTTPException(e.status, e.message) from None
-    return {"nsr": p.nsr, "kind": p.kind, "label": KIND_LABEL[p.kind]}
+    return {"nsr": p.nsr, "kind": p.kind, "label": kind_label(p.kind, resumed=p.resumed, after_resumed=after_off)}
 
 
 # ============================ Administração dos aparelhos ============================

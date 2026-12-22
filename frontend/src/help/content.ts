@@ -243,7 +243,8 @@ export const TOPICS: Topic[] = [
         list: [
           "1ª **Entrada** → 2ª **Intervalo** (saída para o almoço) → 3ª **Retorno do intervalo** → 4ª **Saída**.",
           "O app escolhe sozinho qual é a próxima: você só toca no botão.",
-          "Depois da saída aparece **Jornada encerrada**: não há quinta batida no dia.",
+          "Depois da saída aparece **Jornada encerrada**: o botão principal não registra mais nada, para ninguém bater a 5ª batida sem querer.",
+          "Se você **voltou a trabalhar** depois da saída, toque em **Voltei a trabalhar** e confirme. A volta é a **Segunda Entrada** (5ª batida) e a próxima é a **Segunda Saída** (6ª). Na **Central do Ponto** é igual: depois de se identificar aparece **Voltei a trabalhar**. O limite é de **6 batidas** no dia; passou disso, peça um ajuste em Solicitações.",
           "Se for embora sem fazer o intervalo, depois da entrada toque em **Vou embora sem fazer o intervalo**: a batida vira Saída.",
         ],
       },

@@ -10,6 +10,7 @@ export interface DayTreatment {
 export interface EffectiveMark {
   kind: string;
   occurred_at: string;
+  resumed?: boolean; // retorno depois da saída
   id?: number; // marcação registrada; sem id = incluída no tratamento
   treated?: boolean;
 }

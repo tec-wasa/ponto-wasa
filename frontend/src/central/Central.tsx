@@ -270,7 +270,7 @@ export default function Central() {
     setScreen("sending");
     try {
       const g = await geo.current;
-      setResult(await punch(who.ticket, photo, g?.lat, g?.lon));
+      setResult(await punch(who.ticket, photo, g?.lat, g?.lon, who.resume));
       setScreen("done");
     } catch (e) {
       fail(e);
@@ -304,7 +304,7 @@ export default function Central() {
 
   const tz = st?.timezone ?? "America/Sao_Paulo";
   const shown = new Date(now + skew);
-  const total = who ? (who.has_break ? 4 : 2) : 4;
+  const total = who ? (who.total ?? (who.has_break ? 4 : 2)) : 4;
   const offlineOk = !!st?.offline?.enabled;
   const offlineMode = !online && offlineOk;
   const canStart = (online && !!st) || offlineMode;
@@ -415,9 +415,10 @@ export default function Central() {
             <Steps at={2} />
             <div className="c-avatar" aria-hidden="true">{who.first_name.slice(0, 1).toUpperCase()}</div>
             <h1 className="c-title">{who.first_name}</h1>
+            {who.resume && <p className="c-sub">A sua jornada de hoje já foi encerrada. Voltou a trabalhar?</p>}
             <div className="c-next"><span>Próxima batida:</span><span>{who.sequence}ª · {who.next_label}</span></div>
             <div className="c-actions">
-              <button className="c-btn" onClick={startPhoto}>Registrar e tirar foto</button>
+              <button className="c-btn" onClick={startPhoto}>{who.resume ? "Voltei a trabalhar · tirar foto" : "Registrar e tirar foto"}</button>
               <button className="c-btn ghost" onClick={() => home()}>Não sou {who.first_name}</button>
             </div>
             <p className="c-hint">Sua foto ajuda o RH a conferir o registro e é apagada quando o mês é fechado.</p>

@@ -283,9 +283,42 @@ def test_full_day_through_the_kiosk_follows_the_order_and_closes_the_day(client,
         labels.append(info["next_label"])
         assert consent_and_punch(client, kh, info["ticket"]).status_code == 201
     assert labels == ["Entrada", "Intervalo", "Retorno do intervalo", "Saída"]
-    r = identify(client, kh, "code", code)
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "day_closed"  # a quarta batida é definitiva
     assert db.query(PunchPhoto).count() == 4
+    # a saída encerra a jornada: sem confirmar o retorno, a Central não registra mais nada
+    info = identify(client, kh, "code", code).json()
+    assert info["resume"] is True and info["next_label"] == "Segunda Entrada" and (info["sequence"], info["total"]) == (5, 6)
+    r = punch(client, kh, info["ticket"])
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "day_closed"
+
+
+def test_kiosk_extra_pair_after_the_exit_is_second_entry_and_second_exit_up_to_six(client, world, db):
+    kh, _ = paired(client, world)
+    code = code_of(client, world["emp"])
+    for _ in range(4):
+        assert consent_and_punch(client, kh, identify(client, kh, "code", code).json()["ticket"]).status_code == 201
+
+    back = identify(client, kh, "code", code).json()
+    r = punch(client, kh, back["ticket"], resume=True)
+    assert r.status_code == 201 and r.json()["kind"] == "entrada" and r.json()["label"] == "Segunda Entrada"
+
+    info = identify(client, kh, "code", code).json()  # o par extra está aberto: só falta a saída
+    assert (info["resume"], info["next_kind"], info["next_label"], info["sequence"], info["total"]) == (
+        False, "saida", "Segunda Saída", 6, 6)
+    r = punch(client, kh, info["ticket"])
+    assert r.status_code == 201 and r.json()["kind"] == "saida" and r.json()["label"] == "Segunda Saída"
+
+    r = identify(client, kh, "code", code)  # 6 batidas: acabou
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "day_closed"
+    assert db.query(PunchPhoto).count() == 6
+
+
+def test_kiosk_resume_is_refused_while_the_shift_is_open(client, world):
+    kh, _ = paired(client, world)
+    code = code_of(client, world["emp"])
+    info = identify(client, kh, "code", code).json()
+    assert info["resume"] is False
+    r = consent_and_punch(client, kh, info["ticket"], resume=True)  # jornada ainda aberta: não há retorno
+    assert r.status_code == 409
 
 
 def test_storage_failure_rolls_back_the_punch_because_the_photo_is_mandatory(client, world, db, monkeypatch):

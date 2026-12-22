@@ -79,6 +79,7 @@ export interface Punch {
   accuracy_m: number | null;
   device_id: string | null;
   hash: string;
+  resumed?: boolean; // retorno depois da saída (par extra)
   origin: string; // "Aplicativo" ou "Central <nome>"
 }
 

@@ -609,3 +609,46 @@ def test_next_punch_follows_approved_adjustments(client, world, db):
     db.add(Adjustment(kind="desconsiderar", target_punch_id=out.id, status="approved", **common))
     db.commit()
     assert day_closed(db, emp, company, at(17)) is False and next_kind(db, emp, at(17)) == "inicio_intervalo"
+
+
+def test_resume_after_exit_adds_one_extra_pair_up_to_six(client, world, db):
+    """Depois da 4ª batida, "Voltei a trabalhar" abre um par extra (entrada e saída); no máximo 6 no dia."""
+    h = world["emp"]
+    for want in ("entrada", "inicio_intervalo", "fim_intervalo", "saida"):
+        assert client.post("/punches", headers=h, json={}).json()["kind"] == want
+    assert client.post("/punches", headers=h, json={}).status_code == 409  # sem pedir o retorno, continua encerrada
+
+    back = client.post("/punches", headers=h, json={"resume": True})
+    assert back.status_code == 201 and back.json()["kind"] == "entrada" and back.json()["resumed"] is True
+    nxt = client.get("/punches/next", headers=h).json()
+    assert nxt["kind"] == "saida" and nxt["closed"] is False  # o par extra é só entrada e saída (sem novo intervalo)
+    assert client.post("/punches", headers=h, json={"resume": True}).status_code == 409  # a jornada está aberta de novo
+
+    last = client.post("/punches", headers=h, json={})
+    assert last.status_code == 201 and last.json()["kind"] == "saida"
+    assert client.get("/punches/next", headers=h).json()["closed"] is True
+    again = client.post("/punches", headers=h, json={"resume": True})
+    assert again.status_code == 409 and "6 batidas" in again.json()["detail"]  # limite
+    assert client.post("/punches", headers=h, json={}).status_code == 409
+    assert len(client.get("/punches", headers=h).json()) == 6
+
+
+def test_resume_needs_a_closed_day_and_keeps_the_shift_together(client, world, db):
+    from app.models import Company
+    from app.services.punching import can_resume, recent_marks, shift_marks
+    h = world["emp"]
+    assert client.post("/punches", headers=h, json={"resume": True}).status_code == 409  # nada a retomar
+    client.post("/punches", headers=h, json={})
+    assert client.post("/punches", headers=h, json={"resume": True}).status_code == 409  # jornada aberta
+    client.post("/punches", headers=h, json={"kind": "saida"})  # sai sem intervalo: 2 batidas
+    assert client.post("/punches", headers=h, json={"resume": True}).status_code == 201
+    client.post("/punches", headers=h, json={})
+    assert client.post("/punches", headers=h, json={"resume": True}).status_code == 201  # 2 -> 4 -> 6 em jornada sem intervalo
+    client.post("/punches", headers=h, json={})
+
+    emp = db.get(User, world["ids"]["emp"])
+    company = db.get(Company, emp.company_id)
+    now = datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=1)
+    marks = recent_marks(db, emp, now)
+    assert [m.kind for m in marks] == ["saida", "entrada", "saida", "entrada", "saida", "entrada"]
+    assert len(shift_marks(marks, company, False)) == 6 and can_resume(db, emp, company, now) is False

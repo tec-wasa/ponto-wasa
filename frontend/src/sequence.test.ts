@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Rules, currentCycle, greeting, isDayClosed, nextKind, ordinal, remainingKinds, situation } from "./sequence";
+import { type Rules, canResume, currentCycle, greeting, isDayClosed, nextKind, ordinal, remainingKinds, situation, slotLabel } from "./sequence";
 
 const TZ = "America/Sao_Paulo"; // UTC-3
 const END: Rules = { tz: TZ, crosses: false }; // padrão: a jornada se encerra à meia-noite
@@ -96,5 +96,40 @@ describe("situation e linha do tempo", () => {
     expect(remainingKinds(at("entrada", 5), false, NOW, END)).toEqual(["saida"]);
     expect(remainingKinds(at("saida", 5), true, NOW, END)).toEqual([]);
     expect(remainingKinds(m("saida", "2026-01-04T20:00:00Z"), true, NOW, END)).toHaveLength(4); // saída de ontem: dia novo
+  });
+});
+
+describe("voltar a trabalhar depois da saída (par extra, até 6 batidas)", () => {
+  const T = (h: number, min = 0) => new Date(Date.parse("2026-01-05T00:00:00Z") + (h * 60 + min) * 60_000).toISOString(); // h em UTC
+  const four = [m("saida", T(20)), m("fim_intervalo", T(16)), m("inicio_intervalo", T(15)), m("entrada", T(11))]; // desc: 8h-17h local
+  const withReturn = [{ ...m("entrada", T(21)), resumed: true }, ...four]; // 18h local: retorno
+
+  it("com a jornada encerrada pode voltar; o retorno pede só a saída", () => {
+    expect(isDayClosed(four, NOW + 8 * 3600_000, END)).toBe(true); // 20:00 local
+    expect(canResume(four, NOW + 8 * 3600_000, END)).toBe(true);
+    expect(nextKind(withReturn[0], true, NOW + 9 * 3600_000, END)).toBe("saida"); // sem novo intervalo
+    expect(isDayClosed(withReturn, NOW + 9 * 3600_000, END)).toBe(false);
+  });
+
+  it("o turno continua inteiro na linha do tempo e a 6ª batida fecha de vez", () => {
+    expect(currentCycle(withReturn, NOW + 9 * 3600_000, END).map((x) => x.kind)).toEqual(
+      ["entrada", "inicio_intervalo", "fim_intervalo", "saida", "entrada"]);
+    const six = [m("saida", T(22)), ...withReturn];
+    expect(isDayClosed(six, NOW + 10 * 3600_000, END)).toBe(true);
+    expect(canResume(six, NOW + 10 * 3600_000, END)).toBe(false); // limite de 6
+  });
+
+  it("sem a entrada de retorno, a saída continua separando os turnos", () => {
+    expect(currentCycle(four, NOW + 8 * 3600_000, END)).toHaveLength(4);
+    expect(canResume([m("entrada", T(11))], NOW, END)).toBe(false); // jornada aberta
+  });
+});
+
+describe("slotLabel", () => {
+  it("o par extra é Segunda Entrada e Segunda Saída", () => {
+    expect(slotLabel("entrada", true)).toBe("Segunda Entrada");
+    expect(slotLabel("saida", false, true)).toBe("Segunda Saída");
+    expect(slotLabel("saida")).toBe("Saída");
+    expect(slotLabel("fim_intervalo")).toBe("Retorno do intervalo");
   });
 });

@@ -42,12 +42,16 @@ def _local_day(company: Company, dt: datetime):
     return dt.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(company.timezone)).date()
 
 
+MAX_MARKS = 6  # batidas por jornada: as 4 de sempre e, se a pessoa voltar depois da saída, mais um par
+
+
 class Mark(NamedTuple):
     kind: str
     occurred_at: datetime
+    resumed: bool = False  # entrada de retorno depois da saída
 
 
-def recent_marks(db: Session, user: User, at: datetime, limit: int = 6) -> list[Mark]:
+def recent_marks(db: Session, user: User, at: datetime, limit: int = 8) -> list[Mark]:
     """As últimas marcações como valem depois do tratamento, da mais nova para a mais antiga, até `at`: sem as
     desconsideradas e com as inclusões aprovadas. É o que decide a ordem das batidas; o registro original não muda."""
     approved = (Adjustment.user_id == user.id, Adjustment.status == "approved")
@@ -58,12 +62,29 @@ def recent_marks(db: Session, user: User, at: datetime, limit: int = 6) -> list[
     included = db.execute(select(Adjustment).where(*approved, Adjustment.kind == "incluir", Adjustment.punch_kind.is_not(None),
                                                    Adjustment.requested_at <= at)
                           .order_by(Adjustment.requested_at.desc()).limit(limit)).scalars()
-    marks = [Mark(p.kind, p.occurred_at) for p in punches] + [Mark(a.punch_kind, a.requested_at) for a in included]
+    marks = [Mark(p.kind, p.occurred_at, p.resumed) for p in punches] + [Mark(a.punch_kind, a.requested_at) for a in included]
     return sorted(marks, key=lambda m: m.occurred_at, reverse=True)[:limit]  # estável: no empate vale a ordem do NSR
 
 
 def _last_mark(db: Session, user: User, at: datetime) -> Mark | None:
     return next(iter(recent_marks(db, user, at, 1)), None)
+
+
+def shift_marks(marks: list[Mark], company: Company, crosses: bool) -> list[Mark]:
+    """As marcações do turno mais recente (`marks` da mais nova para a mais antiga). Uma saída anterior separa os turnos,
+    a não ser que a entrada seguinte seja um retorno (par extra). Espelha `currentCycle` de `frontend/src/sequence.ts`."""
+    out: list[Mark] = []
+    for m in marks:
+        if out:
+            newer = out[-1]
+            if newer.occurred_at - m.occurred_at > timedelta(hours=16):
+                break
+            if not crosses and _local_day(company, m.occurred_at) != _local_day(company, newer.occurred_at):
+                break
+            if m.kind == "saida" and not newer.resumed:
+                break
+        out.append(m)
+    return out
 
 
 def _open_shift(db: Session, user: User, company: Company, last: Mark | None, now: datetime) -> bool:
@@ -83,6 +104,14 @@ def expected_next_class(db: Session, user: User, now: datetime) -> str:
 
 
 KIND_LABEL = {"entrada": "Entrada", "inicio_intervalo": "Intervalo", "fim_intervalo": "Retorno do intervalo", "saida": "Saída"}
+SECOND_LABEL = {"entrada": "Segunda Entrada", "saida": "Segunda Saída"}  # o par extra (5ª e 6ª batidas)
+
+
+def kind_label(kind: str, *, resumed: bool = False, after_resumed: bool = False) -> str:
+    """Nome da batida. A entrada de retorno é a "Segunda Entrada" e a saída que vem depois dela, a "Segunda Saída"."""
+    if (resumed and kind == "entrada") or (after_resumed and kind == "saida"):
+        return SECOND_LABEL[kind]
+    return KIND_LABEL[kind]
 
 
 def has_break(db: Session, user: User, at: datetime | None = None) -> bool:
@@ -110,7 +139,7 @@ def next_kind(db: Session, user: User, now: datetime) -> str:
         return "entrada"
     if last.kind == "inicio_intervalo":
         return "fim_intervalo"
-    if last.kind == "fim_intervalo":
+    if last.kind == "fim_intervalo" or last.resumed:  # o par extra é só entrada e saída
         return "saida"
     return "inicio_intervalo" if has_break(db, user, now) else "saida"  # última = entrada
 
@@ -124,8 +153,21 @@ def day_closed(db: Session, user: User, company: Company, at: datetime) -> bool:
         return False
     if not _crosses(db, user):
         return _local_day(company, recent[0].occurred_at) == _local_day(company, at)
-    start = next((p for p in recent[1:] if p.kind == "entrada"), None)
-    return _local_day(company, (start or recent[0]).occurred_at) == _local_day(company, at)
+    start = shift_marks(recent, company, True)[-1]  # a entrada que abriu o turno
+    return _local_day(company, start.occurred_at) == _local_day(company, at)
+
+
+def resumed_open(db: Session, user: User, at: datetime) -> bool:
+    """A última marcação é a entrada de retorno: a próxima batida é a "Segunda Saída"."""
+    last = _last_mark(db, user, at)
+    return bool(last and last.resumed and last.kind == "entrada")
+
+
+def can_resume(db: Session, user: User, company: Company, at: datetime) -> bool:
+    """A pessoa pode voltar a trabalhar depois da saída? Só com a jornada encerrada e até `MAX_MARKS` batidas no turno."""
+    if not day_closed(db, user, company, at):
+        return False
+    return len(shift_marks(recent_marks(db, user, at), company, _crosses(db, user))) < MAX_MARKS
 
 
 def register_punch(
@@ -142,6 +184,7 @@ def register_punch(
     device_id: str | None = None,
     client_key: str | None = None,
     enforce_sequence: bool = True,
+    resume: bool = False,
     kiosk_id: int | None = None,
     distance_m: int | None = None,
     keep_location: bool = False,
@@ -164,9 +207,17 @@ def register_punch(
         if existing:
             return existing  # idempotência: repetição do mesmo toque
 
-    if enforce_sequence:
+    if resume:  # "Voltei a trabalhar": entrada de retorno depois da saída, até 6 batidas no dia
+        if not day_closed(db, user, company, occurred_at):
+            raise PunchError(409, "Não há retorno a registrar: a sua jornada ainda está aberta")
+        if not can_resume(db, user, company, occurred_at):
+            raise PunchError(409, f"Limite de {MAX_MARKS} batidas na jornada. Se precisar de mais, peça um ajuste")
+        kind = "entrada"
+    elif enforce_sequence:
         if day_closed(db, user, company, occurred_at):
-            raise PunchError(409, "Jornada encerrada: a saída de hoje já foi registrada. Se precisar corrigir, peça um ajuste")
+            raise PunchError(409, "Jornada encerrada: a saída de hoje já foi registrada. Se voltou a trabalhar, use "
+                                  "\"Voltei a trabalhar\"; para corrigir um horário, peça um ajuste")
+    if enforce_sequence:
         expected = expected_next_class(db, user, occurred_at)
         if kind is None:
             kind = next_kind(db, user, occurred_at)
@@ -189,6 +240,7 @@ def register_punch(
         recorded_at=recorded_at, tz_offset_min=offset, collector=collector, offline=offline,
         latitude=latitude, longitude=longitude, accuracy_m=accuracy_m, device_id=device_id,
         client_key=client_key, prev_hash=counter.last_hash, hash=digest, kiosk_id=kiosk_id, distance_m=distance_m,
+        resumed=resume,
     )
     counter.last_nsr = nsr
     counter.last_hash = digest

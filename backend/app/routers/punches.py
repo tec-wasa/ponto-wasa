@@ -18,7 +18,17 @@ from ..services import audit, clock, folha, overtime, pdfsign, signing
 from ..services import pdf as pdf_service
 from ..services.espelho import build_espelho
 from ..services.mirror import month_days, summarize, user_marks
-from ..services.punching import KIND_LABEL, PunchError, _crosses, day_closed, has_break, next_kind, register_punch, verify_chain
+from ..services.punching import (
+    PunchError,
+    _crosses,
+    day_closed,
+    has_break,
+    kind_label,
+    next_kind,
+    register_punch,
+    resumed_open,
+    verify_chain,
+)
 
 router = APIRouter(tags=["ponto"])
 
@@ -72,9 +82,9 @@ def punch(body: PunchIn, request: Request, user: User = Depends(get_current_user
         p = register_punch(
             db, user, kind=body.kind, occurred_at=moment, collector=body.collector, latitude=body.latitude,
             longitude=body.longitude, accuracy_m=body.accuracy_m, device_id=body.device_id,
-            client_key=body.client_key, offline=body.offline,
+            client_key=body.client_key, offline=body.offline, resume=body.resume,
         )
-        after = {"nsr": p.nsr, "kind": p.kind}
+        after = {"nsr": p.nsr, "kind": p.kind} | ({"resume": True} if body.resume else {})
         if body.offline:  # trilha para conferir depois: hora crua do aparelho, desvio usado e atraso do envio
             after |= {"offline": True, "device_time": body.device_time.isoformat() if body.device_time else None,
                       "skew_ms": body.skew_ms, "delay_s": int((p.recorded_at - p.occurred_at).total_seconds())}
@@ -96,7 +106,7 @@ def next_punch(user: User = Depends(get_current_user), db: Session = Depends(get
     kind = next_kind(db, user, _now())
     with_break = has_break(db, user)
     closed = day_closed(db, user, db.get(Company, user.company_id), _now())
-    return {"kind": kind, "label": KIND_LABEL[kind], "has_break": with_break, "closed": closed, "app_blocked": user.punch_policy == "kiosk", "crosses_midnight": _crosses(db, user),
+    return {"kind": kind, "label": kind_label(kind, after_resumed=resumed_open(db, user, _now())), "has_break": with_break, "closed": closed, "app_blocked": user.punch_policy == "kiosk", "crosses_midnight": _crosses(db, user),
             "can_skip_break": with_break and kind == "inicio_intervalo"}
 
 

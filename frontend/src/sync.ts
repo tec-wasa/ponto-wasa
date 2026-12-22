@@ -10,7 +10,7 @@ export async function sendPunch(item: QueuedPunch): Promise<void> {
   const punch = await api<{ id: number }>("/punches", {
     method: "POST",
     body: {
-      kind: item.kind, offline: true, occurred_at: item.occurred_at, device_time: item.device_time, skew_ms: item.skew_ms,
+      kind: item.kind, resume: item.resume || undefined, offline: true, occurred_at: item.occurred_at, device_time: item.device_time, skew_ms: item.skew_ms,
       client_key: item.key, device_id: item.device_id, collector: item.collector,
       latitude: item.latitude, longitude: item.longitude, accuracy_m: item.accuracy_m,
     },

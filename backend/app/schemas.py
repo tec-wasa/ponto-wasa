@@ -251,6 +251,7 @@ class PunchIn(BaseModel):
     occurred_at: datetime | None = Field(None, description="Instante da marcação (UTC): hora do aparelho corrigida pelo desvio medido")
     device_time: datetime | None = Field(None, description="Hora crua do relógio do aparelho, para a trilha de auditoria")
     skew_ms: int | None = Field(None, description="Desvio (servidor - aparelho) medido na última sincronização")
+    resume: bool = Field(False, description="Voltei a trabalhar: entrada de retorno depois da saída (par extra, até 6 batidas no dia)")
 
 
 class PunchOut(ORM):
@@ -265,6 +266,7 @@ class PunchOut(ORM):
     accuracy_m: float | None
     device_id: str | None
     hash: str
+    resumed: bool = False  # retorno depois da saída
     origin: str = "Aplicativo"  # "Aplicativo" ou o nome da Central
 
 

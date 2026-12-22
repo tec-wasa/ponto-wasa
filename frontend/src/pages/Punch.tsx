@@ -5,7 +5,7 @@ import CameraCapture from "../CameraCapture";
 import PunchSide from "./PunchSide";
 import { Greeting } from "../greeting";
 import { type QueuedPunch, canPunchOffline, enqueue, hoursLeft, loadQueue, loadSkew, remove, saveSkew } from "../offline";
-import { type Kind, SLOT_LABEL, currentCycle, isDayClosed, nextKind, remainingKinds, situation } from "../sequence";
+import { type Kind, SLOT_LABEL, canResume, currentCycle, isDayClosed, nextKind, remainingKinds, situation, slotLabel } from "../sequence";
 import { QUEUE_EVENT, notifyQueue, runSync } from "../sync";
 import type { Punch as PunchT } from "../types";
 import { ReceiptTicket } from "../ReceiptTicket";
@@ -83,7 +83,8 @@ export default function Punch({ online }: { online: boolean }) {
   const [notice, setNotice] = useState("");
   const [skipGps, setSkipGps] = useState(false);
   const [skipPhoto, setSkipPhoto] = useState(false);
-  const [camera, setCamera] = useState<{ explicit?: Kind } | null>(null);
+  const [camera, setCamera] = useState<{ explicit?: Kind; resume?: boolean } | null>(null);
+  const [askResume, setAskResume] = useState(false); // confirmação do "Voltei a trabalhar"
   const attemptKey = useRef<string | null>(null); // mesma chave em novas tentativas => sem marcação duplicada
 
   const load = useCallback(async () => {
@@ -160,23 +161,25 @@ export default function Punch({ online }: { online: boolean }) {
   const lastPending = pending[pending.length - 1];
   const clockNow = Date.now();
   const valid = effectiveMarks(punches, treatments, clockNow + skew); // com o tratamento aprovado
-  const last = lastPending ? { kind: lastPending.kind, occurred_at: lastPending.occurred_at } : valid[0];
+  const last = lastPending ? { kind: lastPending.kind, occurred_at: lastPending.occurred_at, resumed: lastPending.resume } : valid[0];
   const rules = { tz, crosses };
   const next: Kind = nextKind(last, hasBreak, clockNow, rules);
-  const marks = [...pending].reverse().map((q) => ({ kind: q.kind, occurred_at: q.occurred_at })).concat(valid);
-  const closed = isDayClosed(marks, clockNow, rules); // a 4ª batida (saída) é definitiva: não existe quinta
+  const marks = [...pending].reverse().map((q): { kind: string; occurred_at: string; resumed?: boolean } => ({ kind: q.kind, occurred_at: q.occurred_at, resumed: q.resume })).concat(valid);
+  const closed = isDayClosed(marks, clockNow, rules); // a saída encerra a jornada; para voltar, só pelo "Voltei a trabalhar"
+  const mayResume = canResume(marks, clockNow, rules); // até 6 batidas no turno
   const sit = situation(last, clockNow, rules);
 
   // Linha do tempo = o TURNO em andamento (não o dia do calendário): um turno que começou ontem à noite continua inteiro aqui.
   const cycle = currentCycle(marks.map((mk, i) => ({ ...mk, src: i < pending.length ? pending[pending.length - 1 - i] : valid[i - pending.length] })), clockNow, rules);
   const rows: Row[] = cycle.map((c, i): Row => {
-    const label = SLOT_LABEL[c.kind as Kind] ?? c.kind;
+    const label = slotLabel(c.kind, c.resumed, !!cycle[i - 1]?.resumed);
     const time = fmtTime(c.occurred_at, tz);
     if ("key" in c.src) return { key: c.src.key, label, time, pending: true };
     return { key: c.src.id ? `p${c.src.id}` : `t${i}`, label, time, treated: c.src.treated, day: localDate(c.occurred_at, tz) };
   });
+  const inExtraPair = cycle.some((c) => c.resumed); // com o retorno feito, só falta a "Segunda Saída"
   const future = remainingKinds(cycle.length ? cycle[cycle.length - 1] : undefined, hasBreak, clockNow, rules).map((k, i): Row => ({
-    key: `f${i}`, label: SLOT_LABEL[k], future: true,
+    key: `f${i}`, label: slotLabel(k, false, inExtraPair), future: true,
   }));
 
   const statusText =
@@ -197,14 +200,14 @@ export default function Punch({ online }: { online: boolean }) {
 
 
   /** Guarda a marcação no aparelho. Devolve false (com o motivo na tela) se não for possível. */
-  function queueOffline(coords: Coords, kind: Kind, photo: string | null): boolean {
+  function queueOffline(coords: Coords, kind: Kind, photo: string | null, resume = false): boolean {
     const check = canPunchOffline(loadSkew(localStorage), Date.now());
     if (!check.ok) {
       setError(check.reason);
       return false;
     }
     const item: QueuedPunch = {
-      key: attemptKey.current!, kind,
+      key: attemptKey.current!, kind, ...(resume ? { resume: true } : {}),
       occurred_at: check.occurredAt.toISOString(), device_time: new Date().toISOString(), skew_ms: Math.round(check.skewMs),
       collector: COLLECTOR, device_id: deviceId(), ...coords, queued_at: new Date().toISOString(), status: "pending",
       ...(photo ? { photo } : {}),
@@ -237,24 +240,26 @@ export default function Punch({ online }: { online: boolean }) {
 
   /** `explicit` só é usado para sair sem ter feito o intervalo; nos demais casos a ORDEM decide o tipo. */
   /** Com foto ativada e consentida, abre a câmera antes; sem isso (ou sem câmera) registra direto. */
-  function register(explicit?: Kind) {
-    if (closed) return;
+  function register(explicit?: Kind, resume = false) {
+    if (closed && !resume) return;
+    if (resume && !mayResume) return;
+    setAskResume(false);
     if (photoActive) {
       setError("");
       setNotice("");
-      setCamera({ explicit });
+      setCamera({ explicit, resume });
       return;
     }
-    void doRegister(explicit, null);
+    void doRegister(explicit, null, "", resume);
   }
 
-  async function doRegister(explicit: Kind | undefined, photo: string | null, why = "") {
-    if (closed) return;
+  async function doRegister(explicit: Kind | undefined, photo: string | null, why = "", resume = false) {
+    if (closed && !resume) return;
     setBusy(true);
     setError("");
     setNotice("");
     attemptKey.current ??= crypto.randomUUID();
-    const kind = explicit ?? next;
+    const kind = resume ? "entrada" : explicit ?? next;
     let coords: Coords = {};
     if (user?.gps_consent_at && "geolocation" in navigator) {
       try {
@@ -265,14 +270,14 @@ export default function Punch({ online }: { online: boolean }) {
       }
     }
     if (!online) {
-      queueOffline(coords, kind, photo);
+      queueOffline(coords, kind, photo, resume);
       setBusy(false);
       return;
     }
     try {
       const p = await api<PunchT>("/punches", {
         method: "POST",
-        body: { kind: explicit, client_key: attemptKey.current, device_id: deviceId(), collector: COLLECTOR, ...coords },
+        body: { kind: resume ? undefined : explicit, resume: resume || undefined, client_key: attemptKey.current, device_id: deviceId(), collector: COLLECTOR, ...coords },
       });
       attemptKey.current = null;
       setProvisional(null);
@@ -284,11 +289,11 @@ export default function Punch({ online }: { online: boolean }) {
           photoNote = " A foto não foi enviada, mas o registro vale.";
         }
       }
-      setNotice(`Registrado: ${SLOT_LABEL[p.kind as Kind] ?? "marcação"} às ${fmtTime(p.occurred_at, tz)}.${photoNote}`);
+      setNotice(`Registrado: ${slotLabel(p.kind, p.resumed, !!last?.resumed)} às ${fmtTime(p.occurred_at, tz)}.${photoNote}`);
       await load();
     } catch (e) {
       // A conexão caiu no meio: guarda com a MESMA chave. Se o pedido chegou ao servidor, o reenvio devolve o mesmo registro.
-      if (e instanceof ApiError && e.status === 0 && queueOffline(coords, kind, photo)) setNotice("Sem conexão: a marcação foi guardada no aparelho.");
+      if (e instanceof ApiError && e.status === 0 && queueOffline(coords, kind, photo, resume)) setNotice("Sem conexão: a marcação foi guardada no aparelho.");
       else setError(e instanceof Error ? e.message : "Erro ao registrar");
     } finally {
       setBusy(false);
@@ -305,9 +310,9 @@ export default function Punch({ online }: { online: boolean }) {
       {camera && (
         <CameraCapture
           onDone={(photo, why) => {
-            const explicit = camera.explicit;
+            const { explicit, resume } = camera;
             setCamera(null);
-            void doRegister(explicit, photo, why ?? "");
+            void doRegister(explicit, photo, why ?? "", resume);
           }}
         />
       )}
@@ -326,16 +331,32 @@ export default function Punch({ online }: { online: boolean }) {
           {appBlocked ? (
             "Você registra o ponto na Central do Ponto. Este aplicativo mostra o seu espelho e os seus pedidos."
           ) : closed ? (
-            "Todas as batidas de hoje foram registradas. Até a próxima jornada!"
+            mayResume
+              ? "Todas as batidas de hoje foram registradas. Se voltou a trabalhar, use \"Voltei a trabalhar\"."
+              : "Todas as batidas de hoje foram registradas. Até a próxima jornada!"
           ) : (
             <>
-              Próxima batida: <b>{rows.length + 1}ª · {SLOT_LABEL[next]}</b>
+              Próxima batida: <b>{rows.length + 1}ª · {slotLabel(next, false, inExtraPair)}</b>
               {!online && " · sem internet: fica guardado e é enviado depois"}
             </>
           )}
         </p>
         {canSkipBreak && (
           <button className="link punch-alt" onClick={() => register("saida")} disabled={busy}>Vou embora sem fazer o intervalo</button>
+        )}
+        {closed && mayResume && !appBlocked && !askResume && (
+          <button className="link punch-alt" onClick={() => setAskResume(true)} disabled={busy}>Voltei a trabalhar</button>
+        )}
+        {askResume && (
+          <div className="alert info" role="group" aria-label="Confirmar a Segunda Entrada" style={{ marginTop: 12 }}>
+            <p className="small" style={{ margin: "0 0 8px" }}>
+              Registrar a <b>Segunda Entrada</b> agora? Ela vira a {rows.length + 1}ª batida do dia e a próxima será a Segunda Saída. O máximo é 6 batidas.
+            </p>
+            <div className="row">
+              <button className="primary" onClick={() => register(undefined, true)} disabled={busy}>Registrar Segunda Entrada</button>
+              <button onClick={() => setAskResume(false)}>Cancelar</button>
+            </div>
+          </div>
         )}
 
         {error && <p className="alert error" role="alert" style={{ marginTop: 12 }}>{error}</p>}
@@ -347,7 +368,7 @@ export default function Punch({ online }: { online: boolean }) {
         <section className="card" role="status" aria-labelledby="h-prov">
           <h2 id="h-prov" style={{ marginTop: 0 }}>Guardado — aguardando envio</h2>
           <p style={{ margin: "0 0 8px" }}>
-            <b>{SLOT_LABEL[provisional.kind as Kind]}</b> às {fmtTime(provisional.occurred_at, tz)} · protocolo <code>{provisional.key.slice(0, 8)}</code>
+            <b>{slotLabel(provisional.kind, provisional.resume)}</b> às {fmtTime(provisional.occurred_at, tz)} · protocolo <code>{provisional.key.slice(0, 8)}</code>
           </p>
           <p className="muted small" style={{ margin: "0 0 8px" }}>
             Ainda <b>não é o comprovante oficial</b>: o NSR e o comprovante saem quando for enviada. Conecte-se à internet em até {maxHours} h.
@@ -364,7 +385,7 @@ export default function Punch({ online }: { online: boolean }) {
               const left = hoursLeft(q, maxHours, Date.now());
               return (
                 <li key={q.key}>
-                  <span>{SLOT_LABEL[q.kind as Kind]} · {fmtDateTime(q.occurred_at, tz)}</span>
+                  <span>{slotLabel(q.kind, q.resume)} · {fmtDateTime(q.occurred_at, tz)}</span>
                   <span className={left < 12 ? "warn" : "muted"}>{left > 0 ? `envie em até ${Math.floor(left)} h` : "prazo vencido"}</span>
                 </li>
               );

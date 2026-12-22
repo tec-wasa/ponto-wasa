@@ -179,6 +179,8 @@ class Punch(Base):
     kiosk_id: Mapped[int | None] = mapped_column(Integer, default=None)  # Central que coletou a marcação (sem FK: `punches` é append-only e o SQLite não a adiciona por ALTER)
     distance_m: Mapped[int | None] = mapped_column(Integer, default=None)  # distância do aparelho ao posto no momento da batida
     client_key: Mapped[str | None] = mapped_column(String(100), default=None)
+    # retorno depois da saída (par extra, até 6 batidas no dia): a entrada que reabre a jornada já encerrada
+    resumed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     prev_hash: Mapped[str] = mapped_column(String(64), default="")
     hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
