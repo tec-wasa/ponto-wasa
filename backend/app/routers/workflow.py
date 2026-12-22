@@ -293,7 +293,11 @@ class DayIn(BaseModel):
 
 
 def _seq_ok(kinds: list[str]) -> bool:
-    """Entrada, (saída para intervalo, retorno)*, saída; pode faltar o fim (dia em aberto), mas a ordem tem de ser essa."""
+    """Entrada, (saída para intervalo, retorno)*, saída; pode faltar o fim (dia em aberto), mas a ordem tem de ser essa.
+    Depois da saída pode vir um par extra (segunda entrada e segunda saída), se a pessoa voltou a trabalhar."""
+    cut = next((i for i, k in enumerate(kinds[:-1]) if k == "saida"), None)
+    if cut is not None:
+        return kinds[cut + 1:] in (["entrada"], ["entrada", "saida"]) and _seq_ok(kinds[:cut + 1])
     for i, k in enumerate(kinds):
         want = "entrada" if i == 0 else ("inicio_intervalo" if i % 2 else "fim_intervalo")
         if k != want and not (k == "saida" and i % 2 and i == len(kinds) - 1):

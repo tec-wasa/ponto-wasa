@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSlots, normTime, slotKind } from "./Treatment";
+import { hasSecondPair, initialSlots, normTime, slotKind } from "./Treatment";
 
 const TZ = "America/Sao_Paulo";
 const mark = (hhmm: string, kind: string, extra = {}) => ({
@@ -21,6 +21,18 @@ describe("modal do dia no Tratamento", () => {
     expect([0, 1, 2, 3].map((i) => slotKind(i, 4))).toEqual(["entrada", "inicio_intervalo", "fim_intervalo", "saida"]);
     expect([0, 1, 2, 3, 4, 5].map((i) => slotKind(i, 6))).toEqual(
       ["entrada", "inicio_intervalo", "fim_intervalo", "inicio_intervalo", "fim_intervalo", "saida"]);
+  });
+
+  it("com o par extra, os dois últimos campos são a segunda entrada e a segunda saída", () => {
+    expect([0, 1, 2, 3, 4, 5].map((i) => slotKind(i, 6, true))).toEqual(
+      ["entrada", "inicio_intervalo", "fim_intervalo", "saida", "entrada", "saida"]);
+    const day = [mark("08:00", "entrada"), mark("12:00", "inicio_intervalo"), mark("13:00", "fim_intervalo"),
+      mark("17:00", "saida"), mark("19:00", "entrada"), mark("21:00", "saida")];
+    expect(hasSecondPair(day)).toBe(true);
+    expect(hasSecondPair(day.slice(0, 4))).toBe(false);
+    expect(initialSlots(day, TZ).map((x) => x.time)).toEqual(["08:00", "12:00", "13:00", "17:00", "19:00", "21:00"]);
+    // só a segunda entrada, ainda sem saída
+    expect(initialSlots(day.slice(0, 5), TZ).map((x) => x.time)).toEqual(["08:00", "12:00", "13:00", "17:00", "19:00", ""]);
   });
 
   it("encaixa as marcações no campo do seu tipo", () => {

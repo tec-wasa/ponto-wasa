@@ -78,3 +78,25 @@ def test_save_day_rules(client, world, db):
     db.commit()
     assert client.post(f"/closings/{d:%Y-%m}", headers=hr).status_code == 200
     assert _save(client, hr, ana, d, ["08:00", "17:00"], ["entrada", "saida"]).status_code == 409
+
+
+def test_second_entry_and_exit_in_the_day(client, world, db):
+    """Quem voltou a trabalhar depois da saída: o RH inclui a segunda entrada e a segunda saída no modal do dia."""
+    hr, ana = world["hr"], world["ids"]["emp"]
+    user = db.get(User, ana)
+    user.admitted_at = date(2026, 1, 5)
+    db.commit()
+    d = _last_month_weekday()
+    punches(db, ana, d, [("08:00", "entrada"), ("12:00", "inicio_intervalo"), ("13:00", "fim_intervalo"), ("17:00", "saida")])
+    six = ["entrada", "inicio_intervalo", "fim_intervalo", "saida", "entrada", "saida"]
+    r = _save(client, hr, ana, d, ["08:00", "12:00", "13:00", "17:00", "19:00", "21:00"], six)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"included": 2, "voided": 0, "undone": 0}
+    day = _day(client, hr, ana, d)
+    assert len(_valid(day)) == 6
+    assert day["worked"] == 8 * 60 + 2 * 60  # 4h + 4h + 2h
+    # só a segunda entrada, em aberto, também vale; mas sem saída antes dela, ou três pares, não
+    assert _save(client, hr, ana, d, ["08:00", "12:00", "13:00", "17:00", "19:00"], six[:5]).status_code == 200
+    assert _save(client, hr, ana, d, ["08:00", "17:00", "18:00", "19:00"], ["entrada", "saida", "saida", "entrada"]).status_code == 422
+    assert _save(client, hr, ana, d, ["08:00", "12:00", "13:00", "17:00", "18:00", "19:00", "20:00", "21:00"],
+                 [*six[:4], "entrada", "saida", "entrada", "saida"]).status_code == 422

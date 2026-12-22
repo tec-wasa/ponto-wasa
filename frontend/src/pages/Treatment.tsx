@@ -206,12 +206,18 @@ function DayRow({ d, tz, onOpen }: { d: Day; tz: string; onOpen: () => void }) {
   );
 }
 
-/** Tipo de cada campo pela posição: entrada, (saída para intervalo, retorno)*, saída. */
-export const slotKind = (i: number, n: number) => (i === 0 ? "entrada" : i === n - 1 ? "saida" : i % 2 ? "inicio_intervalo" : "fim_intervalo");
-function slotLabel(i: number, n: number) {
-  const k = slotKind(i, n);
+/** Tipo de cada campo pela posição: entrada, (saída para intervalo, retorno)*, saída. Com o par extra (`second`): entrada,
+ * saída para intervalo, retorno, saída, segunda entrada, segunda saída. */
+const SECOND_KINDS = ["entrada", "inicio_intervalo", "fim_intervalo", "saida", "entrada", "saida"];
+export const slotKind = (i: number, n: number, second = false) =>
+  second && n === 6 ? SECOND_KINDS[i] : i === 0 ? "entrada" : i === n - 1 ? "saida" : i % 2 ? "inicio_intervalo" : "fim_intervalo";
+/** O dia já tem uma saída antes da última marcação: a pessoa voltou a trabalhar (segunda entrada e segunda saída). */
+export const hasSecondPair = (valid: { kind: string }[]) => valid.some((m, i) => m.kind === "saida" && i < valid.length - 1);
+function slotLabel(i: number, n: number, second = false) {
+  if (second && n === 6 && i >= 4) return i === 4 ? "Segunda Entrada" : "Segunda Saída";
+  const k = slotKind(i, n, second);
   const pair = Math.ceil(i / 2);
-  const extra = n > 4 && (k === "inicio_intervalo" || k === "fim_intervalo") ? ` ${pair}` : "";
+  const extra = n > 4 && !second && (k === "inicio_intervalo" || k === "fim_intervalo") ? ` ${pair}` : "";
   return (k === "inicio_intervalo" ? "Saída p/ intervalo" : k === "fim_intervalo" ? "Retorno do intervalo" : KIND_LABEL[k]) + extra;
 }
 const IN_KINDS = ["entrada", "fim_intervalo"];
@@ -228,11 +234,11 @@ export function normTime(v: string) {
 interface Slot { time: string; mark: Mark | null }
 
 /** Encaixa as marcações que valem nos campos: cada uma no campo do seu tipo; se não couber, na ordem. */
-export function initialSlots(valid: Mark[], tz: string): Slot[] {
-  const n = Math.max(4, valid.length + (valid.length % 2));
+export function initialSlots(valid: Mark[], tz: string, second = hasSecondPair(valid)): Slot[] {
+  const n = second ? 6 : Math.max(4, valid.length + (valid.length % 2));
   const slots: Slot[] = Array.from({ length: n }, () => ({ time: "", mark: null }));
   const fits = valid.every((m) => {
-    const free = slots.findIndex((s, i) => !s.mark && slotKind(i, n) === m.kind);
+    const free = slots.findIndex((s, i) => !s.mark && slotKind(i, n, second) === m.kind);
     if (free < 0) return false;
     slots[free] = { time: fmtTime(m.at, tz), mark: m };
     return true;
@@ -252,6 +258,7 @@ function DayModal({ d, tz, editable, canJustify, userId, act, onClose }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const valid = useMemo(() => d.marks.filter((m) => !m.voided), [d]);
+  const [second, setSecond] = useState(() => hasSecondPair(valid));
   const [slots, setSlots] = useState<Slot[]>(() => initialSlots(valid, tz));
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -264,19 +271,20 @@ function DayModal({ d, tz, editable, canJustify, userId, act, onClose }: {
   const canEdit = editable && !future && !blocked;
   const n = slots.length;
   const byKind = Object.fromEntries(d.planned.map((p) => [p.kind, p.time]));
-  /** Horário da escala sugerido no campo vazio: entrada, primeiro intervalo e saída. */
+  /** Horário da escala sugerido no campo vazio: entrada, primeiro intervalo e saída (não há sugestão para o par extra). */
   const suggest = (i: number): string | undefined =>
-    i === 0 ? byKind.entrada : i === n - 1 ? byKind.saida : i === 1 ? byKind.inicio_intervalo : i === 2 ? byKind.fim_intervalo : undefined;
+    second && i >= 4 ? undefined
+      : i === 0 ? byKind.entrada : i === (second ? 3 : n - 1) ? byKind.saida : i === 1 ? byKind.inicio_intervalo : i === 2 ? byKind.fim_intervalo : undefined;
   const status = (s: Slot, i: number) => {
     const was = s.mark ? fmtTime(s.mark.at, tz) : "";
     if (!s.mark) return s.time ? "nova" : "";
     if (!s.time) return "removida";
     if (s.time !== was) return "alterada";
-    return s.mark.kind !== slotKind(i, n) ? "tipo corrigido" : "";
+    return s.mark.kind !== slotKind(i, n, second) ? "tipo corrigido" : "";
   };
   const changes = slots.filter((s, i) => status(s, i)).length + valid.filter((m) => !slots.some((s) => s.mark === m)).length;
 
-  const filled = slots.map((s, i) => ({ ...s, kind: slotKind(i, n) })).filter((s) => s.time);
+  const filled = slots.map((s, i) => ({ ...s, kind: slotKind(i, n, second) })).filter((s) => s.time);
   let worked = 0, pause = 0, start: number | null = null, lastOut: number | null = null;
   for (const s of filled) {
     const t = toMin(s.time);
@@ -295,14 +303,15 @@ function DayModal({ d, tz, editable, canJustify, userId, act, onClose }: {
     setError("");
     setSlots((all) => all.map((s, j) => (j === i ? { ...s, time: v } : s)));
   }
-  function addPair() {
-    setSlots((all) => [...all.slice(0, -1), { time: "", mark: null }, { time: "", mark: null }, all[all.length - 1]]);
+  function addSecondPair() {
+    setSecond(true);
+    setSlots((all) => [...all, { time: "", mark: null }, { time: "", mark: null }]);
   }
 
   async function save(e: FormEvent) {
     e.preventDefault();
     const bad = slots.findIndex((s) => s.time && !/^\d{2}:\d{2}$/.test(s.time));
-    if (bad >= 0) { setError(`${slotLabel(bad, n)}: horário inválido`); return; }
+    if (bad >= 0) { setError(`${slotLabel(bad, n, second)}: horário inválido`); return; }
     if (!ordered) { setError("Os horários têm de estar em ordem crescente."); return; }
     if (filled.length && filled[0].kind !== "entrada") { setError("Preencha a entrada."); return; }
     if (reason.trim().length < 5) { setError("Informe o motivo da correção (pelo menos 5 letras)."); return; }
@@ -333,7 +342,7 @@ function DayModal({ d, tz, editable, canJustify, userId, act, onClose }: {
             const st = status(s, i);
             return (
               <label key={i} className={`mark-field${st ? " changed" : ""}`}>
-                <span className="mark-label">{slotLabel(i, n)}{st && <span className="tag mark-tag">{st}</span>}</span>
+                <span className="mark-label">{slotLabel(i, n, second)}{st && <span className="tag mark-tag">{st}</span>}</span>
                 <input inputMode="numeric" maxLength={5} value={s.time} disabled={!canEdit} placeholder={suggest(i) ?? "--:--"}
                   onChange={(e) => setTime(i, e.target.value.replace(/[^\d:]/g, ""))}
                   onBlur={(e) => setTime(i, normTime(e.target.value) || (e.target.value ? e.target.value : ""))} />
@@ -342,7 +351,9 @@ function DayModal({ d, tz, editable, canJustify, userId, act, onClose }: {
             );
           })}
         </div>
-        {canEdit && <button type="button" className="link" onClick={addPair}>+ Adicionar intervalo</button>}
+        {canEdit && n === 4 && !second && (
+          <button type="button" className="link" onClick={addSecondPair}>+ Adicionar segunda entrada e saída</button>
+        )}
 
         <p className="day-modal-sum small">
           Trabalhadas <b>{fmtMinutes(worked)}</b>{pause > 0 && <> · Intervalo <b>{fmtMinutes(pause)}</b></>}
