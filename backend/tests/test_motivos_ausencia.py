@@ -22,7 +22,7 @@ def _absence(client, headers, uid, d, kind, minutes=None):
 
 def test_catalog_and_permissions(client, world):
     codes = [r["code"] for r in client.get("/absence-reasons", headers=world["emp"]).json()]
-    assert codes == ["atestado_medico", "abono", "ferias", "licenca", "afastamento_inss"]
+    assert codes == ["atestado_medico", "abono", "ferias", "licenca", "afastamento_inss", "folga_banco"]
     body = {"label": "Day off", "paid": True}
     assert client.post("/absence-reasons", headers=world["mgr"], json=body).status_code == 403
     r = client.post("/absence-reasons", headers=world["hr"], json=body)

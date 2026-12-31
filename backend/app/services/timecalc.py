@@ -54,6 +54,7 @@ class Justification:
     minutes: int | None = None
     paid: bool = True  # abona a jornada; sem abono o dia fica justificado, mas as horas continuam devidas
     absenteeism: bool = False  # o motivo conta no índice de absenteísmo
+    bank: bool = False  # folga do banco de horas: não é falta, e as horas do dia saem do banco
 
 
 @dataclass
@@ -112,6 +113,7 @@ class DayResult:
     working: bool = False  # dia de trabalho previsto, já considerando feriado
     break_indemnified: bool = False
     unpaid: bool = False  # justificado sem abono (as horas do dia continuam devidas)
+    bank_off: bool = False  # folga do banco de horas: dia justificado, com as horas descontadas do banco
     planned: int = 0  # jornada do dia pela escala, antes de qualquer justificativa (base do absenteísmo)
     absent_justified: int = 0  # minutos justificados por motivo que conta no absenteísmo
 
@@ -205,7 +207,9 @@ def compute_month(
         day_pairs = pairs.get(d, [])
         just = (justified or {}).get(d)
         if just and working:
-            if not just.paid:  # justificado sem abono: anota o motivo, mas a jornada continua devida
+            if just.bank and just.minutes is None:  # folga do banco: justificado, sem falta nem DSR; a jornada sai do banco
+                res.justification, res.bank_off = just.label, True
+            elif not just.paid:  # justificado sem abono: anota o motivo, mas a jornada continua devida
                 res.justification, res.unpaid = just.label, True
                 if just.minutes is None and just.absenteeism:  # parcial sem abono já aparece como atraso
                     res.absent_justified = res.planned

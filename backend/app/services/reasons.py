@@ -11,6 +11,8 @@ Flags:
 - `employee`: o próprio colaborador pode pedir (vai para aprovação); sem a flag, só o RH lança.
 - `partial`: aceita só parte de um dia (em horas).
 - `sensitive`: dado de saúde (LGPD, art. 11): motivo e anexo só para o dono e o RH.
+- `bank` (só a "Folga do banco de horas"): o dia é justificado e não conta como falta nem perde o DSR, mas as horas da
+  jornada saem do banco de horas de quem tem saldo.
 """
 from dataclasses import dataclass, fields
 
@@ -32,6 +34,7 @@ class Reason:
     partial: bool = False
     sensitive: bool = False
     active: bool = True
+    bank: bool = False
     builtin: bool = False
 
     def as_dict(self) -> dict:
@@ -44,6 +47,7 @@ BUILTIN: dict[str, Reason] = {r.code: r for r in (
     Reason("ferias", "Férias", builtin=True),
     Reason("licenca", "Licença", builtin=True),
     Reason("afastamento_inss", "Afastamento INSS", sensitive=True, builtin=True),
+    Reason("folga_banco", "Folga do banco de horas", employee=True, bank=True, builtin=True),
 )}
 # O que a lei não deixa mudar: atestado, férias e afastamento não descontam; abono é, por definição, abonado;
 # atestado e afastamento são dado de saúde.
@@ -52,6 +56,7 @@ LOCKED: dict[str, frozenset[str]] = {
     "afastamento_inss": frozenset({"paid", "sensitive"}),
     "ferias": frozenset({"paid"}),
     "abono": frozenset({"paid"}),
+    "folga_banco": frozenset({"paid", "absenteeism", "partial", "sensitive"}),  # é dia inteiro, descontado do banco
 }
 
 
@@ -60,7 +65,7 @@ def _from_row(row: AbsenceReason) -> Reason:
     values = {f: getattr(row, f) for f in FLAGS}
     for f in LOCKED.get(row.code, ()):
         values[f] = getattr(base, f)
-    return Reason(row.code, row.label, builtin=base is not None, **values)
+    return Reason(row.code, row.label, builtin=base is not None, bank=bool(base and base.bank), **values)
 
 
 def catalog(db: Session, company_id: int) -> dict[str, Reason]:

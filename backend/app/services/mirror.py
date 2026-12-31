@@ -56,7 +56,7 @@ def justifications(db: Session, user: User, first: date, last: date) -> dict[dat
         while d <= min(a.end_date, last):
             current = out.get(d)
             if current is None or (a.minutes is None and current.minutes is not None):
-                out[d] = Justification(reason.label, a.minutes, reason.paid, reason.absenteeism)
+                out[d] = Justification(reason.label, a.minutes, reason.paid, reason.absenteeism, reason.bank)
             d += timedelta(days=1)
     return out
 

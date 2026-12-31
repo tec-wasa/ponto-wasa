@@ -5,7 +5,8 @@ Saldo = movimento automático diário + créditos - compensações lançados pel
 - **Automático:** o saldo de cada dia já apurado pelo espelho (depois da tolerância legal), a partir da data de
   início do banco do trabalhador. Só entram dias com jornada concluída (`status == "ok"`): dia em andamento,
   incompleto ou futuro não contam. **Faltas de dia inteiro não entram sozinhas**: descontá-las do banco é decisão do
-  RH, feita com uma compensação.
+  RH, feita com uma compensação. A folga tirada para abater o banco é lançada como ausência "Folga do banco de horas":
+  o dia fica justificado (sem falta) e as horas da jornada saem do banco.
 - **Lançamentos do RH** (`hour_bank_entries`): append-only; corrigir é lançar o contrário.
 - **Quitação** (CLT art. 59, §§ 2º, 3º e 5º): o saldo positivo não compensado no prazo é pago como hora extra
   (`quitacao`, que sai do banco e vai para a exportação da folha no mês do lançamento); o saldo negativo pode ser
@@ -15,7 +16,7 @@ Saldo = movimento automático diário + créditos - compensações lançados pel
   antigas: vencido = saldo na data de corte menos essas saídas, limitado ao saldo atual.
 """
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -66,9 +67,13 @@ def movements(db: Session, company: Company, user: User, start: date, end: date)
     out: list[Movement] = []
     for year, month in _month_range(start, end):
         for day in month_days(db, user, company, year, month):
-            if start <= day.date <= end and day.status == "ok" and day.balance != 0:
+            if not start <= day.date <= end or day.balance == 0:
+                continue
+            if day.status == "ok":
                 label = "horas extras do dia" if day.balance > 0 else "horas a menos no dia"
                 out.append(Movement(day.date, day.balance, "automatico", label))
+            elif day.status == "justificada" and day.bank_off:
+                out.append(Movement(day.date, day.balance, "automatico", "folga compensada pelo banco"))
     entries = db.execute(
         select(HourBankEntry).where(
             HourBankEntry.user_id == user.id, HourBankEntry.entry_date >= start, HourBankEntry.entry_date <= end
@@ -78,6 +83,38 @@ def movements(db: Session, company: Company, user: User, start: date, end: date)
         sign = SIGN[e.kind]
         out.append(Movement(e.entry_date, sign * e.minutes, "lancamento", entry_label(e) + e.reason))
     return sorted(out, key=lambda m: (m.date, m.source))
+
+
+def _planned_minutes(db: Session, company: Company, user: User, start: date, end: date) -> int:
+    """Horas de trabalho previstas (escala, sem feriado nem folga) entre as datas, em minutos."""
+    return sum(d.planned for y, m in _month_range(start, end) for d in month_days(db, user, company, y, m)
+               if start <= d.date <= end and d.working)
+
+
+def cover_problem(db: Session, company: Company, user: User, start: date, end: date, exclude_id: int | None = None) -> str | None:
+    """A folga do banco só vale se o saldo cobre as horas dos dias (e as de outras folgas ainda por vir). Devolve o motivo
+    da recusa, ou `None` se está tudo certo."""
+    from ..models import Absence
+    from . import reasons
+
+    if not user.hour_bank_enabled:
+        return f"{user.name} não usa banco de horas"
+    needed = _planned_minutes(db, company, user, start, end)
+    if needed <= 0:
+        return "O período não tem dia de trabalho previsto na escala"
+    today = today_local(company)
+    codes = [c for c, r in reasons.catalog(db, company.id).items() if r.bank]
+    others = db.execute(select(Absence).where(
+        Absence.user_id == user.id, Absence.kind.in_(codes), Absence.status.in_(("pending", "approved")),
+        Absence.end_date > today)).scalars().all()
+    committed = sum(_planned_minutes(db, company, user, max(a.start_date, today + timedelta(days=1)), a.end_date)
+                    for a in others if a.id != exclude_id)
+    balance = summary(db, company, user)["balance"]
+    fmt = lambda m: f"{abs(m) // 60}h{abs(m) % 60:02d}"  # noqa: E731
+    if balance - committed < needed:
+        extra = f", já descontando {fmt(committed)} de outras folgas marcadas" if committed else ""
+        return f"O saldo do banco de horas ({'-' if balance < 0 else ''}{fmt(balance)}{extra}) não cobre as {fmt(needed)} da folga"
+    return None
 
 
 def summary(db: Session, company: Company, user: User) -> dict:

@@ -12,7 +12,7 @@ from ..db import get_db
 from ..deps import authorize_decision, client_ip, get_current_user, require, require_punch
 from ..models import Absence, Company, User
 from ..services import absences as svc
-from ..services import audit, reasons
+from ..services import audit, hourbank, reasons
 from ..services.hourbank import today_local
 
 router = APIRouter(prefix="/absences", tags=["ausências"])
@@ -91,6 +91,9 @@ def create_absence(
     if clash:
         raise HTTPException(409, f"Já existe ausência no período ({clash[0].start_date:%d/%m/%Y} a {clash[0].end_date:%d/%m/%Y})")
 
+    if reason.bank and (problem := hourbank.cover_problem(db, company, target, body.start_date, body.end_date)):
+        raise HTTPException(422, problem)
+
     absence = Absence(
         company_id=company.id, user_id=target.id, kind=body.kind, start_date=body.start_date, end_date=body.end_date,
         minutes=body.minutes, reason=body.reason, attachment_name=body.attachment_name, created_by=actor.id,
@@ -145,7 +148,11 @@ def decide(
     own = authorize_decision(db, actor, owner, body.note, "pedido de ausência")
     if a.status != "pending":
         raise HTTPException(409, "Ausência já decidida")
-    _guard_closed(db, db.get(Company, a.company_id), a.start_date, a.end_date)
+    company = db.get(Company, a.company_id)
+    _guard_closed(db, company, a.start_date, a.end_date)
+    if body.approve and reasons.get(reasons.catalog(db, company.id), a.kind).bank:  # o saldo pode ter mudado desde o pedido
+        if problem := hourbank.cover_problem(db, company, owner, a.start_date, a.end_date, exclude_id=a.id):
+            raise HTTPException(409, problem)
 
     a.status = "approved" if body.approve else "rejected"
     a.decided_by, a.decided_at, a.decision_note = actor.id, _now(), body.note
@@ -190,6 +197,8 @@ def create_batch(
     reason = cat.get(body.kind)
     if reason and reason.sensitive:
         raise HTTPException(422, f"{reason.label} é individual (dado de saúde): não se lança em lote")
+    if reason and reason.bank:
+        raise HTTPException(422, f"{reason.label} é individual (depende do saldo de cada pessoa): não se lança em lote")
     problem = svc.validate_period(reason, body.start_date, body.end_date, body.minutes)
     if problem:
         raise HTTPException(422, problem)

@@ -438,7 +438,7 @@ export const TOPICS: Topic[] = [
           "**Saldo atual** e desde quando conta (o início do seu banco).",
           "**Automático**: o saldo vindo do ponto (horas a mais menos horas a menos). **Créditos** e **Compensado**: lançamentos feitos pelo RH (ex.: folga compensatória).",
           "**Extrato**: escolha **De** e **Até** para ver o movimento dia a dia, com o saldo corrente.",
-          "**Como funciona**: o limite do saldo e o prazo para compensar definidos pela empresa. Faltas de dia inteiro não descontam do banco automaticamente.",
+          "**Como funciona**: o limite do saldo e o prazo para compensar definidos pela empresa. Faltas de dia inteiro não descontam do banco automaticamente: para tirar uma folga com o saldo, peça em Solicitações > Ausência o motivo **Folga do banco de horas** (o RH aprova).",
           "Alertas avisam saldo perto do limite ou horas perto de vencer.",
         ],
       },
@@ -793,6 +793,7 @@ export const TOPICS: Topic[] = [
         list: [
           "Lançamentos não se editam nem se apagam: para corrigir, faça o lançamento contrário.",
           "A compensação não pode passar do saldo, e não se lança em mês fechado.",
+          "**Folga do banco**: para quem tira um dia de folga para abater o banco, registre em Ausências o motivo **Folga do banco de horas** (o colaborador também pode pedir). O dia fica justificado, sem falta nem perda de DSR, e as horas da jornada saem do banco. O sistema só aceita se o saldo cobrir o dia, contando outras folgas já marcadas, e a folga não se lança em lote.",
           "Quem usa banco de horas é definido no cadastro de cada pessoa; as regras (limite e prazo) ficam em Empresa > Configurações.",
         ],
       },
